@@ -312,12 +312,6 @@ export default function OrderActions({ order, inventory, crmClients = [] }: { or
             </div>
 
             <form onSubmit={handleUpdate} className="p-5 sm:p-6 space-y-8 text-left">
-              {error && (
-                <div className="p-4 bg-red-50 text-red-800 rounded-xl text-sm border border-red-100">
-                  {tr.msg(error)}
-                </div>
-              )}
-
               {/* Cliente */}
               <Section icon={<UserRound className="w-3.5 h-3.5" />} title={tr("Cliente")}>
                 {crmClients.length > 0 && (
@@ -521,7 +515,13 @@ export default function OrderActions({ order, inventory, crmClients = [] }: { or
                 )}
               </Section>
 
-              <div className="pt-4 pb-[env(safe-area-inset-bottom)] sticky bottom-0 bg-white">
+              <div className="pt-4 pb-[env(safe-area-inset-bottom)] sticky bottom-0 bg-white space-y-3">
+                {/* Next to the button, so a failed save is never out of sight. */}
+                {error && (
+                  <div role="alert" className="p-4 bg-red-50 text-red-800 rounded-xl text-sm border border-red-100">
+                    {tr.msg(error)}
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={isSaving}
