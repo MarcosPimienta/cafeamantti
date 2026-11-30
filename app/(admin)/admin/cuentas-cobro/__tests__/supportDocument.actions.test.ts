@@ -72,6 +72,13 @@ describe("signed cuenta de cobro → Siigo support document", () => {
     expect(await sendSupportDocument(CC, input)).toMatchObject({ success: false, error: "Ya está en Siigo como DS-1-45." });
   });
 
+  it("goes without the supplier's signature", async () => {
+    db.byId("cuentas_cobro", CC)!.status = "pendiente";
+    h.responses["GET /v1/customers"] = { results: [{ id: "sup-1" }] };
+    h.responses["POST /v1/purchase-support-documents"] = { id: "ds-2", name: "DS-1-46", stamp: { status: "Draft" } };
+    expect(await sendSupportDocument(CC, input)).toMatchObject({ success: true, name: "DS-1-46" });
+  });
+
   it("keeps Siigo's rejection on the cuenta de cobro", async () => {
     h.responses["GET /v1/customers"] = { results: [{ id: "sup-1" }] };
     h.responses["POST /v1/purchase-support-documents"] = new Error("La cuenta 52451501 no existe");
@@ -85,9 +92,12 @@ describe("signed cuenta de cobro → Siigo support document", () => {
     expect(h.calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("unsigned or income cuentas de cobro don't go", async () => {
-    db.byId("cuentas_cobro", CC)!.status = "pendiente";
-    expect(await previewSupportDocument(CC)).toMatchObject({ success: false, error: "La cuenta de cobro debe estar firmada." });
+  it("rejected or income cuentas de cobro don't go", async () => {
+    db.byId("cuentas_cobro", CC)!.status = "rechazada";
+    expect(await previewSupportDocument(CC)).toMatchObject({ success: false, error: "La cuenta de cobro fue rechazada." });
+    db.byId("cuentas_cobro", CC)!.status = "firmada";
+    db.byId("cuentas_cobro", CC)!.type = "ingreso";
+    expect(await previewSupportDocument(CC)).toMatchObject({ success: false, error: expect.stringMatching(/Solo las cuentas de cobro de gasto/) });
   });
 });
 

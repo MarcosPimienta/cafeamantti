@@ -4,6 +4,7 @@ import React, { useEffect, useState, useTransition } from 'react';
 import { AlertTriangle, Landmark, Loader2, RefreshCw, Send, X } from 'lucide-react';
 import { markSupportDocumentManual, previewSupportDocument, refreshSupportDocument, sendSupportDocument, stampSupportDocument, type SupportInput } from './siigoActions';
 import { useTr } from '@/app/(admin)/AdminI18n';
+import { canProcess } from '@/utils/cuentasCobro/status';
 
 const cop = (n: number) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n);
 const DIAN_LABEL: Record<string, string> = { Accepted: 'Aceptado por la DIAN', Rejected: 'Rechazado por la DIAN', Pending: 'Enviado a la DIAN', Sending: 'Enviando a la DIAN…', Draft: 'Creado (sin enviar a la DIAN)' };
@@ -12,14 +13,14 @@ type Preview = Extract<Awaited<ReturnType<typeof previewSupportDocument>>, { suc
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type CC = any;
 
-/** Siigo status of a signed expense cuenta de cobro, and the button to send it as a support document. */
+/** Siigo status of an expense cuenta de cobro (signed or not), and the button to send it as a support document. */
 export default function SupportDocumentSiigo({ cc, onChanged }: { cc: CC; onChanged: () => void }) {
   /* eslint-enable @typescript-eslint/no-explicit-any */
   const tr = useTr();
   const [open, setOpen] = useState(false);
   const [busy, startTransition] = useTransition();
 
-  if (cc.type !== 'gasto' || cc.status !== 'firmada') return null;
+  if (cc.type !== 'gasto' || !canProcess(cc)) return null;
 
   if (cc.siigo_ds_id) {
     const stampable = !cc.siigo_ds_status || cc.siigo_ds_status === 'Draft' || cc.siigo_ds_status === 'Rejected' || cc.siigo_ds_status === 'error';

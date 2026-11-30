@@ -184,6 +184,8 @@ export const server: Record<string, string> = {
   "Este documento ya ha sido firmado previamente.": "This document has already been signed.",
   "Cuenta de cobro no encontrada.": "Billing statement not found.",
   "La cuenta de cobro debe estar firmada para registrarse en contabilidad.": "The billing statement must be signed to be recorded in the books.",
+  "La cuenta de cobro fue rechazada.": "The billing statement was rejected.",
+  "No se puede modificar: ya está registrada en contabilidad o enviada a Siigo.": "It can't be changed: it is already in the books or sent to Siigo.",
   "Este documento no es de tipo gasto (egreso).": "This document is not an expense.",
   "Esta cuenta de cobro ya se encuentra asociada a un gasto contable.": "This billing statement is already linked to an expense.",
   "No se pudo obtener el ID del gasto creado.": "Could not get the ID of the created expense.",

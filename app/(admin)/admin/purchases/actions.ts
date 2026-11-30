@@ -7,6 +7,7 @@
 // Caja on the payment date for what actually left (net of withholdings).
 // Mutations return { success, error }: production hides thrown messages.
 
+import { canProcess } from '@/utils/cuentasCobro/status';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/utils/supabase/server';
 import { checkIsAdmin } from '../../actions';
@@ -75,7 +76,7 @@ export async function getPurchases() {
   const [{ data: bills, error }, { data: suppliers }, { data: ccs }, { data: inventory }] = await Promise.all([
     supabase.from('purchase_bills').select('*, payments:payable_payments ( * )').order('issue_date', { ascending: false }),
     supabase.from('suppliers').select('id, name, document_type, document_number').order('name'),
-    supabase.from('cuentas_cobro').select('*, payments:payable_payments ( * )').eq('type', 'gasto').eq('status', 'firmada'),
+    supabase.from('cuentas_cobro').select('*, payments:payable_payments ( * )').eq('type', 'gasto').in('status', ['firmada', 'pendiente']),
     supabase.from('inventory').select('id, product_code, product_name, unit, category').order('product_name'),
   ]);
   const { data: advances, error: advErr } = await supabase.from('supplier_advances').select('*').order('move_date', { ascending: false }).order('created_at', { ascending: false });
@@ -828,7 +829,8 @@ async function loadDocument(supabase: Supabase, target: PayableTarget, category?
   }
   const { data: cc, error } = await supabase.from('cuentas_cobro').select('*, payments:payable_payments ( amount )').eq('id', target.cuentaCobroId).single();
   if (error || !cc) throw error ?? new Error('Cuenta de cobro no encontrada.');
-  if (cc.type !== 'gasto' || cc.status !== 'firmada') throw new Error('Solo se pagan cuentas de cobro de gasto firmadas.');
+  // A supplier's is paid signed or not; a rejected one isn't.
+  if (cc.type !== 'gasto' || !canProcess(cc)) throw new Error('Solo se pagan cuentas de cobro de gasto que no estén rechazadas.');
   if (cc.expense_id) throw new Error('Esta cuenta de cobro ya se registró como gasto (pagada).');
   const cat = category || cc.siigo_ds_category;
   if (!cat) throw new Error('Elige la categoría del gasto.');

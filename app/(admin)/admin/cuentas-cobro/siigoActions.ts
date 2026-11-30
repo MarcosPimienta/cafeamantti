@@ -1,6 +1,6 @@
 'use server';
 
-// Signed expense cuentas de cobro → Siigo support documents (documento
+// Expense cuentas de cobro (signed or not) → Siigo support documents (documento
 // soporte de adquisiciones a no obligados a facturar). Sent from the admin,
 // one at a time, after reviewing date, category and retention. The signed
 // PDF stays in the app (Siigo's API takes no attachments); the document
@@ -12,6 +12,7 @@ import { checkIsAdmin } from '../../actions';
 import { getSiigoClient, siigoConfigFromEnv } from '@/utils/siigo/api';
 import { buildSupportDocumentPayload, buildSupportDocumentStampPayload, type SiigoSupportDocument, cleanIdentification, type AppCuentaCobro, type Retention, type SupportOptions } from '@/utils/siigo/mapping';
 import { daneCodeFor } from '@/utils/siigo/daneCities';
+import { processBlocker } from '@/utils/cuentasCobro/status';
 import { ensureSiigoSupplier, errorText, loadSiigoSettings, siigoLog, todayBogota, type Supabase } from '@/utils/siigo/server';
 
 const MIGRATION_HINT = 'Falta aplicar la migración 20261021000000_cuentas_cobro_siigo.sql';
@@ -49,7 +50,9 @@ async function loadCuenta(supabase: Supabase, id: string) {
   if (error || !cc) throw error ?? new Error('Cuenta de cobro no encontrada.');
   const row = cc as Row;
   if (row.type !== 'gasto') throw new Error('Solo las cuentas de cobro de gasto van a Siigo como documento soporte.');
-  if (row.status !== 'firmada') throw new Error('La cuenta de cobro debe estar firmada.');
+  // The supplier's signature is optional: only a rejected one stays out.
+  const blocker = processBlocker(row);
+  if (blocker) throw new Error(blocker);
   const { data: expense } = row.expense_id
     ? await supabase.from('cashflow_expenses').select('category, cashflow_id ( date )').eq('id', row.expense_id).maybeSingle()
     : { data: null };

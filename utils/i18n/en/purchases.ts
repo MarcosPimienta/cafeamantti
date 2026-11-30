@@ -104,7 +104,7 @@ export const purchases: Record<string, string> = {
   "Esa factura del proveedor ya está registrada.": "That supplier invoice is already registered.",
   "Factura de compra no encontrada.": "Purchase invoice not found.",
   "La factura ya está en Siigo: anúlala allá.": "The invoice is already in Siigo: void it there.",
-  "Solo se pagan cuentas de cobro de gasto firmadas.": "Only signed expense billing statements can be paid.",
+  "Solo se pagan cuentas de cobro de gasto que no estén rechazadas.": "Only expense billing statements that weren't rejected can be paid.",
   "Esta cuenta de cobro ya se registró como gasto (pagada).": "This billing statement was already recorded as an expense (paid).",
   "El documento aún no está en Siigo: envíalo primero.": "The document isn't in Siigo yet: send it first.",
   "El egreso ya está en Siigo: anúlalo allá primero.": "The payment receipt is already in Siigo: void it there first.",

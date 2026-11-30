@@ -16,6 +16,7 @@ import SupportDocumentSiigo from "./SupportDocumentSiigo";
 import { useExpenseCategories } from "../settings/categories/useExpenseCategories";
 import { namesOf } from "@/utils/expenses/categories";
 import CuentaCobroPayments from "./CuentaCobroPayments";
+import { canProcess } from "@/utils/cuentasCobro/status";
 import { type Locale } from "@/utils/i18n/translate";
 
 export default function CuentasCobroPage() {
@@ -46,6 +47,8 @@ export default function CuentasCobroPage() {
   const [issuerDocument, setIssuerDocument] = useState("");
   const [issuerEmail, setIssuerEmail] = useState("");
   const [issuerPhone, setIssuerPhone] = useState("");
+  // The picked supplier's bank account (from Proveedores), copied into the cuenta de cobro.
+  const [issuerBank, setIssuerBank] = useState<{ bank_name: string | null; bank_account_type: string | null; bank_account_number: string | null } | null>(null);
   const [debtorName, setDebtorName] = useState("");
   const [debtorDocument, setDebtorDocument] = useState("");
   const [debtorEmail, setDebtorEmail] = useState("");
@@ -83,6 +86,7 @@ export default function CuentasCobroPage() {
     }
     setSelectedClientId("");
     setSelectedSupplierId("");
+    setIssuerBank(null);
   }, [formType]);
 
   // Load list, CRM clients, and Suppliers
@@ -121,13 +125,21 @@ export default function CuentasCobroPage() {
   // Supplier selection autofill
   const handleSupplierSelect = (supplierId: string) => {
     setSelectedSupplierId(supplierId);
-    if (!supplierId) return;
+    if (!supplierId) {
+      setIssuerBank(null);
+      return;
+    }
     const supplier = suppliers.find(s => s.id === supplierId);
     if (supplier) {
       setIssuerName(supplier.name);
       setIssuerDocument(supplier.document_number || "");
       setIssuerEmail(supplier.email || "");
       setIssuerPhone(supplier.phone || "");
+      setIssuerBank({
+        bank_name: supplier.bank_name || null,
+        bank_account_type: supplier.bank_account_type || null,
+        bank_account_number: supplier.bank_account_number || null,
+      });
     }
   };
 
@@ -180,7 +192,8 @@ export default function CuentasCobroPage() {
         issuer_document: issuerDocument,
         issuer_email: issuerEmail,
         issuer_phone: issuerPhone,
-        concept: concept || 'Servicios Prestados'
+        concept: concept || 'Servicios Prestados',
+        ...(formType === 'gasto' && issuerBank ? issuerBank : {}),
       },
       validItems,
       formType === 'ingreso' ? {
@@ -196,6 +209,8 @@ export default function CuentasCobroPage() {
       setIsCreateOpen(false);
       // reset form
       setSelectedClientId("");
+      setSelectedSupplierId("");
+      setIssuerBank(null);
       setFormType("gasto");
       setIssueDate(new Date().toISOString().split('T')[0]);
       setIssuerName("");
@@ -466,7 +481,7 @@ export default function CuentasCobroPage() {
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold bg-blue-50 text-blue-600 rounded-md border border-blue-100">
                               {tr("Registrado")}
                             </span>
-                          ) : cc.status === 'firmada' ? (
+                          ) : canProcess(cc) ? (
                             <CuentaCobroPayments cc={cc} onChanged={loadData} />
                           ) : (
                             <span className="text-xs text-foreground/30 italic">{tr("Requiere firma")}</span>

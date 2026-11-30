@@ -1,5 +1,6 @@
 'use server';
 
+import { processBlocker } from '@/utils/cuentasCobro/status';
 import { createClient } from '@/utils/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { createExpenseDirect, createIncomeDirect } from '../cashflow/actions';
@@ -311,6 +312,10 @@ export async function createCuentaCobro(
     issuer_email: string;
     issuer_phone: string;
     concept?: string;
+    /** The supplier's bank account, from the directory (the supplier can still change it when signing). */
+    bank_name?: string | null;
+    bank_account_type?: string | null;
+    bank_account_number?: string | null;
   },
   items: CuentaCobroItem[],
   debtorData?: {
@@ -336,6 +341,13 @@ export async function createCuentaCobro(
     const insertPayload: any = {
       type,
       status: 'pendiente',
+      ...(type === 'gasto'
+        ? {
+            bank_name: issuerData.bank_name?.trim() || null,
+            bank_account_type: issuerData.bank_account_type?.trim() || null,
+            bank_account_number: issuerData.bank_account_number?.trim() || null,
+          }
+        : {}),
       issuer_name: issuerData.issuer_name,
       issuer_document: issuerData.issuer_document,
       issuer_email: issuerData.issuer_email,
@@ -411,15 +423,18 @@ export async function updateCuentaCobro(
   try {
     await checkAdmin(supabase);
 
-    // Verify it is not already signed
+    // Verify it is not already signed, booked or in Siigo
     const { data: current } = await supabase
       .from('cuentas_cobro')
-      .select('status')
+      .select('status, expense_id, siigo_ds_id')
       .eq('id', id)
       .single();
 
     if (current && current.status !== 'pendiente') {
       return { success: false, error: 'No se puede modificar una cuenta de cobro ya firmada.' };
+    }
+    if (current && (current.expense_id || current.siigo_ds_id)) {
+      return { success: false, error: 'No se puede modificar: ya está registrada en contabilidad o enviada a Siigo.' };
     }
     if (type !== 'gasto') items = withoutStock(items);
     const problems = stockProblems(items);
@@ -541,7 +556,7 @@ export async function signCuentaCobro(
     // 1. Fetch document and verify it is still 'pendiente'
     const { data: current, error: fetchErr } = await supabase
       .from('cuentas_cobro')
-      .select('status')
+      .select('status, siigo_ds_id')
       .eq('id', id)
       .single();
 
@@ -564,8 +579,8 @@ export async function signCuentaCobro(
         bank_name: bankDetails.bank_name,
         bank_account_type: bankDetails.bank_account_type,
         bank_account_number: bankDetails.bank_account_number,
-        issuer_name: issuerDetails.issuer_name,
-        issuer_document: issuerDetails.issuer_document,
+        // Already in Siigo (sent before the signature): its name and NIT stay as sent.
+        ...(current.siigo_ds_id ? {} : { issuer_name: issuerDetails.issuer_name, issuer_document: issuerDetails.issuer_document }),
         issuer_email: issuerDetails.issuer_email,
         issuer_phone: issuerDetails.issuer_phone,
       })
@@ -608,9 +623,9 @@ export async function registerCuentaCobroExpense(
       return { success: false, error: 'Cuenta de cobro no encontrada.' };
     }
 
-    if (cc.status !== 'firmada') {
-      return { success: false, error: 'La cuenta de cobro debe estar firmada para registrarse en contabilidad.' };
-    }
+    // A supplier's can be booked unsigned (the signature is optional for them).
+    const blocker = processBlocker(cc);
+    if (blocker) return { success: false, error: blocker };
 
     if (cc.type !== 'gasto') {
       return { success: false, error: 'Este documento no es de tipo gasto (egreso).' };

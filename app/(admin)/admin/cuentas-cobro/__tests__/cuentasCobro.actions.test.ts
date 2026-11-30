@@ -64,9 +64,9 @@ describe("registering a signed cuenta de cobro in Flujo de Caja", () => {
     expect(db.rows("cashflow_expenses")).toHaveLength(1);
   });
 
-  it("must be signed and of the right type", async () => {
-    db.byId("cuentas_cobro", "cc1")!.status = "pendiente";
-    expect(await registerCuentaCobroExpense("cc1", { date: "2026-10-05", category: "x", expenseType: "OPEX" })).toMatchObject({ error: expect.stringMatching(/firmada/) });
+  it("must not be rejected and must be of the right type", async () => {
+    db.byId("cuentas_cobro", "cc1")!.status = "rechazada";
+    expect(await registerCuentaCobroExpense("cc1", { date: "2026-10-05", category: "x", expenseType: "OPEX" })).toMatchObject({ error: "La cuenta de cobro fue rechazada." });
     db.byId("cuentas_cobro", "cc1")!.status = "firmada";
     expect(await registerCuentaCobroIncome("cc1", { date: "2026-10-05", category: "Servicios" })).toMatchObject({ error: expect.stringMatching(/no es de tipo ingreso/) });
     expect(db.rows("cashflow_expenses")).toHaveLength(0);
