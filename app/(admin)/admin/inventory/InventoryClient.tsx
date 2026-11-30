@@ -2509,7 +2509,7 @@ export function ProdAltasTab({
         <div className="mb-6">
           <h2 className="text-xl font-serif">{tr("Producción — Altas")}</h2>
           <p className="text-sm text-foreground/50 mt-1">
-            {tr("Registra los productos terminados que salen de la Tostión (café tostado empacado).")}
+            {tr("Registra los productos terminados: café tostado empacado y frascos de café liofilizado.")}
           </p>
         </div>
         <form onSubmit={handleSubmit}>
@@ -2606,8 +2606,8 @@ export function ProdAltasTab({
                 <p className="text-xs text-foreground/50">
                   {jarredCode
                     ? savedJarRecipe
-                      ? tr("Según la receta del frasco: café a granel, frasco, tapa, etiqueta…")
-                      : tr("Agrega lo que consumen estos frascos (café a granel, frasco, tapa, etiqueta) y guárdalo como receta.")
+                      ? tr("Según la receta del frasco: frasco, tapa, sticker…")
+                      : tr("Agrega lo que consumen estos frascos (frasco, tapa, sticker) y guárdalo como receta.")
                     : tr("Opcional. Registra bolsas o stickers utilizados.")}
                 </p>
               </div>

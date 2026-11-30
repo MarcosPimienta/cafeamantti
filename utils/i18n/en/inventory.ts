@@ -204,7 +204,7 @@ export const inventory: Record<string, string> = {
 
   // Production
   "Producción — Altas": "Production",
-  "Registra los productos terminados que salen de la Tostión (café tostado empacado).": "Record the finished goods coming out of roasting (packed roasted coffee).",
+  "Registra los productos terminados: café tostado empacado y frascos de café liofilizado.": "Record the finished goods: packed roasted coffee and jars of freeze-dried coffee.",
   "Producto terminado": "Finished product",
   "Cantidad (kg / ud)": "Quantity (kg / units)",
   "ej. 50": "e.g. 50",
@@ -799,8 +799,8 @@ export const inventory: Record<string, string> = {
   "Actualizar receta": "Update recipe",
   "Guardar como receta": "Save as recipe",
   "No se pudo guardar la receta.": "The recipe could not be saved.",
-  "Según la receta del frasco: café a granel, frasco, tapa, etiqueta…": "From the jar's recipe: bulk coffee, jar, lid, label…",
-  "Agrega lo que consumen estos frascos (café a granel, frasco, tapa, etiqueta) y guárdalo como receta.": "Add what these jars use up (bulk coffee, jar, lid, label) and save it as a recipe.",
+  "Según la receta del frasco: frasco, tapa, sticker…": "From the jar's recipe: jar, lid, sticker…",
+  "Agrega lo que consumen estos frascos (frasco, tapa, sticker) y guárdalo como receta.": "Add what these jars use up (jar, lid, sticker) and save it as a recipe.",
   "Escribe la cantidad de frascos y los materiales que consume esa cantidad.": "Enter the number of jars and the materials that many use up.",
   "✓ Receta guardada: la próxima alta de este frasco llena los materiales sola.": "✓ Recipe saved: the next alta of this jar fills in the materials by itself.",
 };
