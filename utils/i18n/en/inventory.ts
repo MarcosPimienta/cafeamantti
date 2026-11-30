@@ -795,4 +795,12 @@ export const inventory: Record<string, string> = {
   // Bodegas
   "Solo los movimientos de esta bodega; las transferencias cuentan como entradas y salidas.": "Only this warehouse's movements; transfers count as stock in and stock out.",
   "Toda la empresa: las transferencias entre bodegas no se cuentan, porque no cambian el total.": "Whole company: transfers between warehouses are left out, because they don't change the total.",
+  // Altas: jarred coffee
+  "Actualizar receta": "Update recipe",
+  "Guardar como receta": "Save as recipe",
+  "No se pudo guardar la receta.": "The recipe could not be saved.",
+  "Según la receta del frasco: café a granel, frasco, tapa, etiqueta…": "From the jar's recipe: bulk coffee, jar, lid, label…",
+  "Agrega lo que consumen estos frascos (café a granel, frasco, tapa, etiqueta) y guárdalo como receta.": "Add what these jars use up (bulk coffee, jar, lid, label) and save it as a recipe.",
+  "Escribe la cantidad de frascos y los materiales que consume esa cantidad.": "Enter the number of jars and the materials that many use up.",
+  "✓ Receta guardada: la próxima alta de este frasco llena los materiales sola.": "✓ Recipe saved: the next alta of this jar fills in the materials by itself.",
 };

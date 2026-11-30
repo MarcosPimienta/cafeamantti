@@ -31,3 +31,22 @@ export function cleanRecipe(lines: { code: string; qty: number | string }[]): Pa
   }
   return [...merged].map(([code, qty]) => ({ code, qty }));
 }
+
+/**
+ * Instant and freeze-dried coffee in glass jars (CAFS-…): packed from bulk
+ * coffee, so everything it consumes (coffee, jar, lid, label) is its recipe.
+ */
+export function isJarredCoffee(code: string | null | undefined): boolean {
+  return !!code && code.startsWith("CAFS-");
+}
+
+/** References a recipe can be saved for: roasted coffee and jarred coffee. */
+export function canHaveRecipe(code: string | null | undefined): boolean {
+  return !!code && (code.startsWith("CAFT-") || isJarredCoffee(code));
+}
+
+/** One unit's recipe out of what packing `units` units consumed. */
+export function recipeFromConsumption(lines: { code: string; qty: number }[], units: number): PackagingLine[] {
+  if (!(units > 0)) return [];
+  return cleanRecipe(lines.map((l) => ({ code: l.code, qty: Math.round((Number(l.qty) / units) * 1e6) / 1e6 })));
+}

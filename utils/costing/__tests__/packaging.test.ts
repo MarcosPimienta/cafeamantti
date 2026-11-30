@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { packagingFor, defaultPackaging, cleanRecipe } from "../packaging";
+import { packagingFor, defaultPackaging, cleanRecipe, isJarredCoffee, canHaveRecipe, recipeFromConsumption } from "../packaging";
 
 describe("packaging recipes", () => {
   it("defaults to the bag plus the profile sticker", () => {
@@ -31,5 +31,39 @@ describe("packaging recipes", () => {
         { code: "EMP-BOLSA", qty: "abc" },
       ])
     ).toEqual([{ code: "STK-AMT-FIR", qty: 2 }]);
+  });
+});
+
+describe("jarred coffee", () => {
+  it("lets roasted and jarred coffee have a recipe, nothing else", () => {
+    expect(isJarredCoffee("CAFS-200G")).toBe(true);
+    expect(isJarredCoffee("CAFT-250G")).toBe(false);
+    expect(canHaveRecipe("CAFS-200G")).toBe(true);
+    expect(canHaveRecipe("CAFT-MIC-250G")).toBe(true);
+    expect(canHaveRecipe("EMP-FRASCO-200")).toBe(false);
+    expect(canHaveRecipe(null)).toBe(false);
+  });
+
+  it("has no default packaging: its recipe is all it consumes", () => {
+    expect(packagingFor("CAFS-200G").lines).toEqual([]);
+  });
+
+  it("turns what an alta consumed into one unit's recipe", () => {
+    expect(
+      recipeFromConsumption(
+        [
+          { code: "CAFS-001", qty: 2.4 },
+          { code: "EMP-FRASCO", qty: 12 },
+          { code: "EMP-FRASCO", qty: 0 },
+          { code: "ETQ-SOL", qty: 12 },
+        ],
+        12
+      )
+    ).toEqual([
+      { code: "CAFS-001", qty: 0.2 },
+      { code: "EMP-FRASCO", qty: 1 },
+      { code: "ETQ-SOL", qty: 1 },
+    ]);
+    expect(recipeFromConsumption([{ code: "X", qty: 1 }], 0)).toEqual([]);
   });
 });

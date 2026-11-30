@@ -109,7 +109,7 @@ export const server: Record<string, string> = {
   "No existe el café a granel {bulkCodeForProfile} para recibir el sobrante.": "Bulk coffee {bulkCodeForProfile} does not exist to receive the leftover.",
   "Error al registrar el reempaque": "Error recording the repack",
   "No se puede revertir: '{name}' tiene {stock} y el reempaque le sumó {round3}. Ya se usó parte de ese stock.": "Cannot revert: '{name}' has {stock} and the repack added {round3}. Part of that stock has already been used.",
-  "Solo el café tostado tiene receta de empaque.": "Only roasted coffee has a packaging recipe.",
+  "Solo el café tostado y el café en frasco tienen receta de empaque.": "Only roasted coffee and jarred coffee have a packaging recipe.",
   "No existen en el inventario: {join}": "Not in inventory: {join}",
   "El costo debe ser un número mayor o igual a cero.": "The cost must be a number greater than or equal to zero.",
   "Los valores deben ser números mayores o iguales a cero.": "Values must be numbers greater than or equal to zero.",

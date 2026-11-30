@@ -35,7 +35,7 @@ import {
   type CostSettings,
   type SoldLine,
 } from "@/utils/costing/costPerKg";
-import { cleanRecipe, type PackagingLine, type PackagingRecipes } from "@/utils/costing/packaging";
+import { canHaveRecipe, cleanRecipe, type PackagingLine, type PackagingRecipes } from "@/utils/costing/packaging";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -2938,7 +2938,7 @@ export async function getPackagingRecipes(): Promise<PackagingRecipes> {
 export async function savePackagingRecipe(referenceCode: string, lines: PackagingLine[] | null) {
   const isAdmin = await checkIsAdmin();
   if (!isAdmin) throw new Error('Unauthorized');
-  if (!referenceCode.startsWith('CAFT-')) throw new Error('Solo el café tostado tiene receta de empaque.');
+  if (!canHaveRecipe(referenceCode)) throw new Error('Solo el café tostado y el café en frasco tienen receta de empaque.');
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

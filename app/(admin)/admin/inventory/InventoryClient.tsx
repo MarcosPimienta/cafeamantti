@@ -65,9 +65,10 @@ import {
   getRepackBatches,
   deleteRepackBatch,
   getPackagingRecipes,
+  savePackagingRecipe,
   createInventoryProduct,
 } from "../../actions";
-import { packagingFor, type PackagingRecipes } from "@/utils/costing/packaging";
+import { isJarredCoffee, packagingFor, recipeFromConsumption, type PackagingRecipes } from "@/utils/costing/packaging";
 import EditBatchModal from "./EditBatchModal";
 import WarehouseSelect from "./bodegas/WarehouseSelect";
 import { stockIn, type Warehouse, type WarehouseStock } from "@/utils/inventory/warehouses";
@@ -267,11 +268,16 @@ function getRelation(rel: any): { product_code: string; product_name: string; un
  * or if the table is missing, every reference uses its default recipe.
  */
 function usePackagingRecipes(): PackagingRecipes {
+  return usePackagingRecipesState()[0];
+}
+
+/** The saved recipes, and a setter to show one just saved without reloading. */
+function usePackagingRecipesState() {
   const [recipes, setRecipes] = useState<PackagingRecipes>({});
   useEffect(() => {
     getPackagingRecipes().then(setRecipes).catch(() => {});
   }, []);
-  return recipes;
+  return [recipes, setRecipes] as const;
 }
 
 // ─── Shared UI ────────────────────────────────────────────────────────────────
@@ -2279,9 +2285,10 @@ export function TostionTab({
 /**
  * Products an alta can produce: roasted coffee (any profile) whose code gives
  * its weight (CAFT-…-250G, CAFT-MIC-2K5, CAFT-HON-001…), so a new size shows
- * up as soon as it is created with a well-formed code, plus Cold Brew.
+ * up as soon as it is created with a well-formed code, plus Cold Brew and
+ * the jarred instant / freeze-dried coffee (CAFS-…).
  */
-const isFinishedProduct = (code: string) => unitWeightKg(code) !== null || code === "CAFC-340ML";
+const isFinishedProduct = (code: string) => unitWeightKg(code) !== null || code === "CAFC-340ML" || isJarredCoffee(code);
 
 export function ProdAltasTab({
   inventory,
@@ -2303,7 +2310,8 @@ export function ProdAltasTab({
   };
   const [form, setForm] = useState(initForm);
   const [consumos, setConsumos] = useState<{ id: string; qty: string }[]>([]);
-  const recipes = usePackagingRecipes();
+  const [recipes, setRecipes] = usePackagingRecipesState();
+  const [savingRecipe, setSavingRecipe] = useState(false);
   const [records, setRecords] = useState<MovementRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [isPending, startTransition] = useTransition();
@@ -2333,6 +2341,32 @@ export function ProdAltasTab({
     () => inventory.find((i) => i.id === form.inventoryId) ?? null,
     [inventory, form.inventoryId]
   );
+
+  const jarredCode = selectedProduct && isJarredCoffee(selectedProduct.product_code) ? selectedProduct.product_code : null;
+  const savedJarRecipe = jarredCode ? recipes[jarredCode] : undefined;
+
+  /** Saves what this alta consumes, per jar, as the product's recipe: next time it fills itself. */
+  async function saveJarRecipe() {
+    const units = parseFloat(form.qty) || 0;
+    const lines = consumos
+      .map((c) => ({ code: inventory.find((i) => i.id === c.id)?.product_code ?? "", qty: parseFloat(c.qty) || 0 }))
+      .filter((l) => l.code && l.qty > 0);
+    if (!jarredCode || units <= 0 || lines.length === 0) {
+      setFeedback({ type: "error", msg: tr("Escribe la cantidad de frascos y los materiales que consume esa cantidad.") });
+      return;
+    }
+    const recipe = recipeFromConsumption(lines, units);
+    setSavingRecipe(true);
+    try {
+      await savePackagingRecipe(jarredCode, recipe);
+      setRecipes((prev) => ({ ...prev, [jarredCode]: recipe }));
+      setFeedback({ type: "success", msg: tr("✓ Receta guardada: la próxima alta de este frasco llena los materiales sola.") });
+    } catch (err: unknown) {
+      setFeedback({ type: "error", msg: err instanceof Error ? err.message : tr("No se pudo guardar la receta.") });
+    } finally {
+      setSavingRecipe(false);
+    }
+  }
 
   function loadHistory() {
     setLoading(true);
@@ -2428,13 +2462,15 @@ export function ProdAltasTab({
   // Auto-calculate coffee, bag, and sticker consumption when product or qty changes
   useEffect(() => {
     const selectedProd = inventory.find(i => i.id === form.inventoryId);
-    if (!selectedProd || !selectedProd.product_code.startsWith("CAFT-") || selectedProd.product_code.endsWith("001")) {
+    // A jar consumes only what its recipe says (bulk coffee included).
+    const jarred = isJarredCoffee(selectedProd?.product_code);
+    if (!selectedProd || (!jarred && (!selectedProd.product_code.startsWith("CAFT-") || selectedProd.product_code.endsWith("001")))) {
       setConsumos([]);
       return;
     }
 
-    const unitWeight = getUnitWeight(selectedProd.product_code);
-    if (unitWeight === 0) return;
+    const unitWeight = jarred ? 0 : getUnitWeight(selectedProd.product_code);
+    if (!jarred && unitWeight === 0) return;
 
     const qtyNum = parseFloat(form.qty) || 0;
     if (qtyNum <= 0) {
@@ -2444,14 +2480,14 @@ export function ProdAltasTab({
 
     const list: { id: string; qty: string }[] = [];
 
-    // 1. Bulk Coffee
+    // 1. Bulk Coffee (a jar's is in its recipe)
     let bulkCode = "CAFT-001";
     if (selectedProd.product_code.includes("-HON-")) {
       bulkCode = "CAFT-HON-001";
     } else if (selectedProd.product_code.includes("-MIC-")) {
       bulkCode = "CAFT-MIC-001";
     }
-    const bulkCoffee = inventory.find(i => i.product_code === bulkCode);
+    const bulkCoffee = jarred ? undefined : inventory.find(i => i.product_code === bulkCode);
     if (bulkCoffee) {
       const coffeeNeeded = qtyNum * unitWeight;
       list.push({ id: bulkCoffee.id, qty: coffeeNeeded.toFixed(3) });
@@ -2567,8 +2603,25 @@ export function ProdAltasTab({
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-bold text-foreground">{tr("Materiales Consumidos")}</h3>
-                <p className="text-xs text-foreground/50">{tr("Opcional. Registra bolsas o stickers utilizados.")}</p>
+                <p className="text-xs text-foreground/50">
+                  {jarredCode
+                    ? savedJarRecipe
+                      ? tr("Según la receta del frasco: café a granel, frasco, tapa, etiqueta…")
+                      : tr("Agrega lo que consumen estos frascos (café a granel, frasco, tapa, etiqueta) y guárdalo como receta.")
+                    : tr("Opcional. Registra bolsas o stickers utilizados.")}
+                </p>
               </div>
+              <div className="flex flex-wrap justify-end gap-2">
+              {jarredCode && (
+                <button
+                  type="button"
+                  onClick={saveJarRecipe}
+                  disabled={savingRecipe}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#C59F59]/40 text-xs font-bold text-[#C59F59] hover:bg-[#C59F59]/10 transition-colors disabled:opacity-50"
+                >
+                  {savingRecipe ? tr("Guardando...") : savedJarRecipe ? tr("Actualizar receta") : tr("Guardar como receta")}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setConsumos([...consumos, { id: "", qty: "" }])}
@@ -2577,6 +2630,7 @@ export function ProdAltasTab({
                 <PackagePlus className="w-3.5 h-3.5" />
                 {tr("Agregar Material")}
               </button>
+              </div>
             </div>
             
             {consumos.length > 0 ? (
