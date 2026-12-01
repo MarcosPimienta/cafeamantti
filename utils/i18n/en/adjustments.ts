@@ -75,8 +75,8 @@ export const adjustments: Record<string, string> = {
   "Aprobó": "Approved by",
   "Imprimir": "Print",
   "Anular comprobante": "Annul voucher",
-  "Anular {label} devuelve el inventario a como estaba con movimientos contrarios de hoy. El comprobante queda, marcado como anulado.":
-    "Annulling {label} puts the inventory back as it was with opposite movements dated today. The voucher stays, marked as annulled.",
+  "Anular {label} devuelve el inventario a como estaba con movimientos contrarios en la misma fecha del comprobante. El comprobante queda, marcado como anulado.":
+    "Annulling {label} puts the inventory back as it was with opposite movements on the voucher's own date. The voucher stays, marked as annulled.",
   "Motivo de la anulación": "Reason for annulment",
   "Escribe por qué se anula el comprobante.": "Write why the voucher is annulled.",
   "Este comprobante ya está anulado.": "This voucher is already annulled.",

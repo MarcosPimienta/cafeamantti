@@ -48,7 +48,7 @@ export default function AdjustmentActions({ id, label, annulled }: { id: string;
       </div>
       {open && (
         <form onSubmit={annul} className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-4 space-y-3 shadow-sm">
-          <p className="text-sm">{tr("Anular {label} devuelve el inventario a como estaba con movimientos contrarios de hoy. El comprobante queda, marcado como anulado.", { label })}</p>
+          <p className="text-sm">{tr("Anular {label} devuelve el inventario a como estaba con movimientos contrarios en la misma fecha del comprobante. El comprobante queda, marcado como anulado.", { label })}</p>
           <input
             autoFocus
             value={reason}
