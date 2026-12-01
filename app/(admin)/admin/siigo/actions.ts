@@ -159,7 +159,7 @@ export async function saveSiigoSettings(input: SiigoSettings) {
       else s.support_retentions![k] = id;
     }
     s.support_assumed_account = s.support_assumed_account?.trim() || null;
-    for (const [key, label] of [['advance_account', 'anticipos'], ['payable_account', 'proveedores por pagar'], ['refund_bank_account', 'banco de las devoluciones'], ['refund_cash_account', 'caja de las devoluciones']] as const) {
+    for (const [key, label] of [['advance_account', 'anticipos'], ['payable_account', 'proveedores por pagar'], ['refund_bank_account', 'banco de las devoluciones'], ['refund_cash_account', 'caja de las devoluciones'], ['customer_advance_account', 'anticipos de clientes'], ['receivable_account', 'clientes por cobrar']] as const) {
       s[key] = s[key]?.trim() || null;
       if (s[key] && !/^\d{4,10}$/.test(s[key]!)) throw new Error(`La cuenta de ${label} debe ser un código PUC de 4 a 10 dígitos.`);
     }

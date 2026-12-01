@@ -465,6 +465,27 @@ export default function SiigoSettingsClient({
           <datalist id="sg-accounts">{accounts.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</datalist>
         </section>
 
+        {/* Customer advances → anticipo RC + journal */}
+        <section className={card}>
+          <div>
+            <h2 className="text-lg font-serif">{tr("Pagos de clientes de un mes anterior a la factura (anticipos)")}</h2>
+            <p className="text-xs text-foreground/50">{tr("Si el cliente pagó en un mes anterior al de la factura, la factura sale a crédito, el pago va como recibo de caja de anticipo con su fecha real y un comprobante contable (el de cruces de arriba) lo cruza con la factura en la fecha de la factura.")}</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {([
+              ["customer_advance_account", "Cuenta de anticipos de clientes", "28050501"],
+              ["receivable_account", "Cuenta de clientes por cobrar", "13050501"],
+            ] as const).map(([key, label, example]) => (
+              <div key={key}>
+                <label htmlFor={`sg-${key}`} className={labelCls}>{tr(label)}</label>
+                <input id={`sg-${key}`} list="sg-accounts" value={settings[key] ?? ""} onChange={(e) => set(key, e.target.value.replace(/\D/g, ""))} placeholder={example} className={inputCls} />
+                {settings[key] && accounts.find((a) => a.code === settings[key]) && <p className="text-[11px] text-foreground/40 mt-1">{accounts.find((a) => a.code === settings[key])!.name}</p>}
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-foreground/40">{tr("La cuenta de anticipos tiene que ser la misma que usa en Siigo el recibo de caja de anticipo.")}</p>
+        </section>
+
         <div className="flex justify-end">
           <button type="button" onClick={save} disabled={!!busy || !migrationApplied} className={`${btn} bg-[#C59F59] text-white hover:bg-[#b08d4f]`}>
             <Spinner k="save" icon={<Save className="w-4 h-4" />} />{" "}{tr("Guardar ajustes")}

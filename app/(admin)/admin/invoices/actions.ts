@@ -10,7 +10,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/utils/supabase/server';
 import { checkIsAdmin, setOrderPayment, updateOrderStatus as setOrderStatus } from '../../actions';
 import { SiigoError, getSiigoClient, idempotencyKey, siigoConfigFromEnv } from '@/utils/siigo/api';
-import { buildInvoicePayload, buildVoucherPayload, cleanIdentification, addDays, buildCreditNotePayload, itemTaxId, lineGross, type AppClient, type SiigoSettings } from '@/utils/siigo/mapping';
+import { buildInvoicePayload, buildVoucherPayload, buildCustomerAdvancePayload, buildCustomerAdvanceCrossPayload, isAdvanceOf, cleanIdentification, addDays, buildCreditNotePayload, itemTaxId, lineGross, type AppClient, type SiigoSettings } from '@/utils/siigo/mapping';
 import { ensureSiigoBranch, ensureSiigoCustomer, errorText, loadSiigoSettings, siigoLog, todayBogota, type Supabase } from '@/utils/siigo/server';
 import { dropPaymentIncome, ensurePaymentIncome, paymentIncomeLock } from '@/utils/invoices/paymentIncome';
 import { siteLabel, type ClientSite } from '@/utils/clients/sites';
@@ -518,6 +518,8 @@ export async function deletePayment(paymentId: string) {
     if (error && /cashflow_income_id|income_owned/.test(error.message)) ({ data: p, error } = await supabase.from('invoice_payments').select('id, siigo_status').eq('id', paymentId).single());
     if (error || !p) throw error ?? new Error('Pago no encontrado.');
     if (p.siigo_status === 'enviado') throw new Error('El pago ya está en Siigo como recibo de caja: anúlalo allá.');
+    const { data: rc } = await supabase.from('invoice_payments').select('siigo_voucher_id').eq('id', paymentId).maybeSingle();
+    if ((rc as { siigo_voucher_id?: string | null } | null)?.siigo_voucher_id) throw new Error('El anticipo ya está en Siigo como recibo de caja: anúlalo allá antes de borrar el pago.');
     const incomeId = (p as { cashflow_income_id?: string | null }).cashflow_income_id ?? null;
     const owned = !!(p as { income_owned?: boolean }).income_owned;
     const lock = owned ? await paymentIncomeLock(supabase, incomeId) : null;
@@ -533,6 +535,47 @@ export async function deletePayment(paymentId: string) {
 }
 
 // ── Batch to Siigo ──────────────────────────────────────────
+
+/** Payments of a cash invoice, confirmed with it, when one came in a month before `today`: they are anticipos. */
+async function advancedPaymentsOf(supabase: Supabase, invoiceId: string, today: string): Promise<string[]> {
+  const { data, error } = await supabase.from('invoice_payments').select('id, payment_date').eq('invoice_id', invoiceId).eq('siigo_status', 'no_aplica');
+  if (error) throw error;
+  const rows = (data ?? []) as { id: string; payment_date: string }[];
+  return rows.some((r) => isAdvanceOf(r.payment_date, today)) ? rows.map((r) => r.id) : [];
+}
+
+type AdvancePaymentRow = { id: string; payment_date: string; amount: number; method: PaymentMethod; notes: string | null; siigo_voucher_id: string | null; siigo_voucher_name: string | null };
+type IssuedInvoice = { siigo_name: string | null; issue_date: string; due_date: string | null; customer_identification: string | null; branch_office: number | null };
+
+/**
+ * A payment from an earlier month than its invoice: an anticipo recibo de
+ * caja on the payment's date, then a comprobante contable on the invoice's
+ * date that crosses it with the invoice. A retry skips the recibo already in.
+ */
+async function sendCustomerAdvance(supabase: Supabase, siigo: ReturnType<typeof getSiigoClient>, settings: SiigoSettings, p: AdvancePaymentRow, inv: IssuedInvoice): Promise<string> {
+  const crossOf = (receipt: string | null) => buildCustomerAdvanceCrossPayload(
+    { date: inv.issue_date, amount: Number(p.amount), customer_identification: inv.customer_identification, branch_office: inv.branch_office, invoice: { name: inv.siigo_name, due_date: inv.due_date }, receipt: { name: receipt, date: p.payment_date } },
+    settings
+  );
+  let receipt = p.siigo_voucher_name;
+  if (!p.siigo_voucher_id) {
+    // Nothing goes to Siigo unless the cross can follow.
+    const check = crossOf('RC-1');
+    const { payload, problems } = buildCustomerAdvancePayload({ ...p, amount: Number(p.amount) }, { identification: inv.customer_identification, branch_office: inv.branch_office }, settings);
+    const all = [...problems, ...check.problems.filter((x) => !problems.includes(x))];
+    if (all.length) throw new Error(all.join(' · '));
+    const out = await siigo.request<{ id: string; name?: string }>('POST', '/v1/vouchers', { body: payload, idempotencyKey: idempotencyKey('RCA', p.id) });
+    receipt = out.name ?? null;
+    const { error } = await supabase.from('invoice_payments').update({ siigo_voucher_id: out.id, siigo_voucher_name: receipt }).eq('id', p.id);
+    if (error) throw error;
+  }
+  const { payload, problems } = crossOf(receipt);
+  if (problems.length) throw new Error(problems.join(' · '));
+  const out = await siigo.request<{ id: string; name?: string }>('POST', '/v1/journals', { body: payload, idempotencyKey: idempotencyKey('CRA', p.id) });
+  const { error } = await supabase.from('invoice_payments').update({ siigo_status: 'enviado', siigo_cross_id: out.id, siigo_cross_name: out.name ?? null, siigo_error: null }).eq('id', p.id);
+  if (error) throw error;
+  return [receipt, out.name].filter(Boolean).join(' + ') || out.id;
+}
 
 type SendReport = { invoicesSent: string[]; invoicesFailed: { id: string; customer: string; error: string }[]; vouchersSent: string[]; vouchersFailed: { id: string; error: string }[] };
 
@@ -568,7 +611,11 @@ export async function sendPendingToSiigo(invoiceIds?: string[]) {
         const site = await siteOf(supabase, inv.site_id);
         const named = !!client && identification !== (settings.final_consumer_identification ?? null);
         const branchOffice = site && client && named ? await ensureSiigoBranch(supabase, userId, client, site) : 0;
-        const { payload, problems } = siigoPayload(inv, identification, settings, today, { branchOffice, label: site ? siteLabel(site) : null });
+        // Paid in an earlier month: that money is an anticipo, so the invoice goes on
+        // credit and its payments cross it (recibo de anticipo + comprobante contable).
+        const advanced = inv.payment_terms === 'contado' ? await advancedPaymentsOf(supabase, inv.id, today) : [];
+        const asSent = advanced.length ? { ...inv, payment_terms: 'credito', term_days: 0 } : inv;
+        const { payload, problems } = siigoPayload(asSent, identification, settings, today, { branchOffice, label: site ? siteLabel(site) : null });
         if (problems.length) throw new Error(problems.join(' · '));
         // A failed send may have reached Siigo anyway: take that invoice instead of making another.
         let out = inv.status === 'error' ? await sentInvoiceOf(supabase, inv, identification) : null;
@@ -600,6 +647,11 @@ export async function sendPendingToSiigo(invoiceIds?: string[]) {
         await updateRow(supabase, 'orders', inv.order_id, { ...siigoFields, siigo_invoice: out.name ?? null }).catch((e) => console.error('order siigo fields:', errorText(e)));
         await siigoLog(supabase, userId, { entity: 'invoice', local_id: inv.order_id, siigo_id: out.id, siigo_name: out.name ?? null, status: 'ok', message: out.stamp?.status ?? null });
         report.invoicesSent.push(out.name ?? out.id);
+        if (advanced.length) {
+          // Its payments now go to Siigo (below), no longer paid by the invoice itself.
+          const { error: advErr } = await supabase.from('invoice_payments').update({ siigo_status: 'pendiente' }).in('id', advanced);
+          if (advErr) report.vouchersFailed.push({ id: inv.id, error: `La factura ${out.name ?? ''} salió a crédito, pero sus pagos no quedaron por enviar: ${message(advErr)}` });
+        }
       } catch (err) {
         const msg = message(err);
         // Another send of the same invoice may have just issued it (double click,
@@ -613,13 +665,26 @@ export async function sendPendingToSiigo(invoiceIds?: string[]) {
     // Payments of issued invoices → cash receipts.
     const { data: payments, error: payErr } = await supabase
       .from('invoice_payments')
-      .select('*, invoice:invoice_id ( id, status, siigo_name, due_date, customer_identification, branch_office )')
+      .select('*, invoice:invoice_id ( id, status, siigo_name, issue_date, due_date, customer_identification, branch_office )')
       .in('siigo_status', ['pendiente', 'error'])
       .order('payment_date', { ascending: true });
     if (payErr) throw payErr;
     for (const p of payments ?? []) {
-      const inv = one(p.invoice as { status: string; siigo_name: string | null; due_date: string | null; customer_identification: string | null; branch_office: number | null } | null);
+      const inv = one(p.invoice as { status: string; siigo_name: string | null; issue_date: string | null; due_date: string | null; customer_identification: string | null; branch_office: number | null } | null);
       if (!inv || inv.status !== 'emitida') continue; // goes once its invoice is in Siigo
+      if (inv.issue_date && isAdvanceOf(p.payment_date, inv.issue_date)) {
+        try {
+          const name = await sendCustomerAdvance(supabase, siigo, settings, p, { ...inv, issue_date: inv.issue_date });
+          await siigoLog(supabase, userId, { entity: 'voucher', local_id: p.id, siigo_name: name, status: 'ok', message: 'Anticipo cruzado con la factura' });
+          report.vouchersSent.push(name);
+        } catch (err) {
+          const msg = message(err);
+          await supabase.from('invoice_payments').update({ siigo_status: 'error', siigo_error: msg }).eq('id', p.id);
+          await siigoLog(supabase, userId, { entity: 'voucher', local_id: p.id, status: 'error', message: msg });
+          report.vouchersFailed.push({ id: p.id, error: msg });
+        }
+        continue;
+      }
       try {
         const { payload, problems } = buildVoucherPayload(p, inv, settings);
         if (problems.length) throw new Error(problems.join(' · '));

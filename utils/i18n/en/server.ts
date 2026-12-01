@@ -291,4 +291,8 @@ export const server: Record<string, string> = {
   "Tipo de salida inválido.": "Invalid outflow kind.",
   "Una venta pagada es una salida de tipo Venta.": "A paid sale is an outflow of kind Sale.",
   "Las ventas se registran como pedido (Pedidos → Nuevo pedido), no como salida.": "Sales are recorded as orders (Orders → New order), not as outflows.",
+  "Configura la cuenta de anticipos de clientes en Ajustes → Siigo.": "Set the customer advances account in Settings → Siigo.",
+  "Configura la cuenta de clientes por cobrar en Ajustes → Siigo.": "Set the accounts receivable account in Settings → Siigo.",
+  "El anticipo no tiene su recibo de caja de Siigo.": "The advance has no Siigo cash receipt.",
+  "El anticipo ya está en Siigo como recibo de caja: anúlalo allá antes de borrar el pago.": "The advance is already in Siigo as a cash receipt: annul it there before deleting the payment.",
 };

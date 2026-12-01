@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createFakeClient, seedDB, ADMIN_ID, type FakeDB } from "@/test/fakeSupabase";
 
 const h = vi.hoisted(() => ({
@@ -136,6 +136,7 @@ describe("credit sales invoice", () => {
   });
 
   it("the batch sends the invoice with credit terms, then its payments as cash receipts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-20T15:00:00Z") });
     await createInvoice(ORDER, { terms: "credito", termDays: 30 });
     const id = invoice().id;
     // Paid before being sent: the receipt waits for its invoice.
@@ -166,6 +167,7 @@ describe("credit sales invoice", () => {
     expect(db.byId("orders", ORDER)).toMatchObject({ status: "pending", payment_status: "paid" });
     expect(stock()).toBe(8); // still deducted once
     expect(await registerPayment(id, { date: "2026-10-20", amount: 1000, method: "cash" })).toMatchObject({ success: false, error: "El pago supera el saldo de la factura." });
+    vi.useRealTimers();
   });
 
   it("a Siigo rejection is kept on the invoice and the batch goes on", async () => {
@@ -174,6 +176,70 @@ describe("credit sales invoice", () => {
     const res = await sendPendingToSiigo();
     expect(res).toMatchObject({ success: true, invoicesSent: [], invoicesFailed: [{ error: "El código 004 no existe" }] });
     expect(invoice()).toMatchObject({ status: "error", siigo_error: "El código 004 no existe" });
+  });
+});
+
+describe("paid in an earlier month than the invoice (anticipo)", () => {
+  const ADV = { ...SETTINGS, advance_journal_document_id: 31, customer_advance_account: "28050501", receivable_account: "13050501" };
+  beforeEach(() => {
+    db.rows("siigo_settings")[0].config = ADV;
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-02T15:00:00Z") });
+    h.responses["POST /v1/invoices"] = { id: "sg-inv", name: "FV-1-80", stamp: { status: "Accepted" } };
+    h.responses["POST /v1/vouchers"] = { id: "sg-rca", name: "RC-1-40" };
+    h.responses["POST /v1/journals"] = { id: "sg-cc", name: "CC-3-12" };
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("a cash sale paid in November goes on credit; the payment is an anticipo on its date crossed with the invoice", async () => {
+    await createInvoice(ORDER, { terms: "contado", method: "transfer", receivedOn: "2026-11-18" });
+    expect(db.rows("invoice_payments")[0].siigo_status).toBe("no_aplica");
+    const res = await sendPendingToSiigo();
+    expect(res).toMatchObject({ success: true, invoicesSent: ["FV-1-80"], vouchersSent: ["RC-1-40 + CC-3-12"], vouchersFailed: [] });
+
+    const inv = h.calls.find((c) => c.path === "/v1/invoices")!;
+    expect(inv.opts?.body).toMatchObject({ date: "2026-12-02", payments: [{ id: 5640, value: 70000, due_date: "2026-12-02" }] });
+    const rc = h.calls.find((c) => c.path === "/v1/vouchers")!;
+    expect(rc.opts?.body).toMatchObject({ type: "AdvancePayment", date: "2026-11-18", customer: { identification: "900123456" }, payment: { id: 77, value: 70000 } });
+    expect(rc.opts?.body).not.toHaveProperty("items");
+    const cc = h.calls.find((c) => c.path === "/v1/journals")!;
+    expect(cc.opts?.body).toMatchObject({
+      document: { id: 31 },
+      date: "2026-12-02",
+      items: [
+        { account: { code: "28050501", movement: "Debit" }, due: { prefix: "RC-1", consecutive: 40, date: "2026-11-18" }, value: 70000 },
+        { account: { code: "13050501", movement: "Credit" }, due: { prefix: "FV-1", consecutive: 80 }, value: 70000 },
+      ],
+    });
+    expect(db.rows("invoice_payments")[0]).toMatchObject({ siigo_status: "enviado", siigo_voucher_name: "RC-1-40", siigo_cross_name: "CC-3-12" });
+  });
+
+  it("a cash sale paid this month is still a cash invoice with no receipt", async () => {
+    await createInvoice(ORDER, { terms: "contado", method: "transfer", receivedOn: "2026-12-01" });
+    await sendPendingToSiigo();
+    expect(h.calls.find((c) => c.path === "/v1/invoices")!.opts?.body).toMatchObject({ payments: [{ id: 5638 }] });
+    expect(h.calls.some((c) => c.path === "/v1/vouchers" || c.path === "/v1/journals")).toBe(false);
+    expect(db.rows("invoice_payments")[0].siigo_status).toBe("no_aplica");
+  });
+
+  it("if the cross fails, the retry doesn't make a second anticipo, and the payment can't be deleted", async () => {
+    await createInvoice(ORDER, { terms: "credito" });
+    await registerPayment(invoice().id, { date: "2026-11-10", amount: 70000, method: "transfer" });
+    h.responses["POST /v1/journals"] = new Error("Cuenta inválida");
+    expect(await sendPendingToSiigo()).toMatchObject({ vouchersFailed: [{ error: "Cuenta inválida" }] });
+    expect(db.rows("invoice_payments")[0]).toMatchObject({ siigo_status: "error", siigo_voucher_name: "RC-1-40" });
+    expect(await deletePayment(db.rows("invoice_payments")[0].id)).toMatchObject({ success: false, error: expect.stringContaining("anticipo ya está en Siigo") });
+
+    h.responses["POST /v1/journals"] = { id: "sg-cc", name: "CC-3-12" };
+    expect(await sendPendingToSiigo()).toMatchObject({ vouchersSent: ["RC-1-40 + CC-3-12"] });
+    expect(h.calls.filter((c) => c.path === "/v1/vouchers")).toHaveLength(1);
+  });
+
+  it("without the accounts configured nothing goes to Siigo for the payment", async () => {
+    db.rows("siigo_settings")[0].config = { ...ADV, customer_advance_account: "" };
+    await createInvoice(ORDER, { terms: "credito" });
+    await registerPayment(invoice().id, { date: "2026-11-10", amount: 70000, method: "transfer" });
+    expect(await sendPendingToSiigo()).toMatchObject({ vouchersFailed: [{ error: expect.stringContaining("cuenta de anticipos de clientes") }] });
+    expect(h.calls.some((c) => c.path === "/v1/vouchers")).toBe(false);
   });
 });
 
@@ -381,6 +447,7 @@ describe("sedes: one NIT, an invoice per sede to its Siigo branch", () => {
   const posted = (path: string) => h.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.opts?.body as Record<string, any>); // eslint-disable-line @typescript-eslint/no-explicit-any
 
   it("the first invoice of a sede creates it in Siigo as branch 1 of the NIT and goes to that branch, with the sede in its observations", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-05T15:00:00Z") });
     await createInvoice(ORDER, { terms: "credito", termDays: 30 });
     expect(invoice().site_id).toBe("s1");
     expect(await sendPendingToSiigo()).toMatchObject({ success: true, invoicesSent: ["FV-2-800"] });
@@ -397,6 +464,7 @@ describe("sedes: one NIT, an invoice per sede to its Siigo branch", () => {
     await sendPendingToSiigo();
     expect(posted("/v1/vouchers")[0].customer).toEqual({ identification: "900123456", branch_office: 1 });
     expect(posted("/v1/customers")).toHaveLength(1); // the branch was made once
+    vi.useRealTimers();
   });
 
   it("a branch already in Siigo with the sede's name is linked, not duplicated", async () => {

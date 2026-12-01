@@ -172,4 +172,9 @@ export const settings: Record<string, string> = {
   "Movimiento de balance": "Balance movement",
   "Plata que sale pero no es gasto: pago de retenciones a la DIAN, abono a un préstamo. Solo en Flujo de Caja, fuera del P&L.": "Money that leaves but is not an expense: paying withholdings to the DIAN, a loan payment. Only in Cash Flow, outside the P&L.",
   "Un movimiento de balance (pago de retenciones, abono a un préstamo) no va a Siigo como compra: el egreso se hace en Siigo.": "A balance movement (paying withholdings, a loan payment) doesn't go to Siigo as a purchase: the payment is made in Siigo.",
+  "Pagos de clientes de un mes anterior a la factura (anticipos)": "Customer payments from a month before the invoice (advances)",
+  "Si el cliente pagó en un mes anterior al de la factura, la factura sale a crédito, el pago va como recibo de caja de anticipo con su fecha real y un comprobante contable (el de cruces de arriba) lo cruza con la factura en la fecha de la factura.": "If the customer paid in a month before the invoice's, the invoice goes on credit, the payment goes as an advance cash receipt on its real date and a journal entry (the crossing one above) crosses it with the invoice on the invoice's date.",
+  "Cuenta de anticipos de clientes": "Customer advances account",
+  "Cuenta de clientes por cobrar": "Accounts receivable account",
+  "La cuenta de anticipos tiene que ser la misma que usa en Siigo el recibo de caja de anticipo.": "The advances account must be the same one Siigo's advance cash receipt uses.",
 };

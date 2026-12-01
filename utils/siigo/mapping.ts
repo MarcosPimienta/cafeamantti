@@ -76,6 +76,9 @@ export type SiigoSettings = {
   payable_account?: string | null;
   refund_bank_account?: string | null;
   refund_cash_account?: string | null;
+  /** Customer advances (anticipos de clientes): the account Siigo's anticipo recibo de caja uses (28050501), and customers owe (13050501). */
+  customer_advance_account?: string | null;
+  receivable_account?: string | null;
 };
 
 export const DEFAULT_SIIGO_SETTINGS: SiigoSettings = {
@@ -89,6 +92,8 @@ export const DEFAULT_SIIGO_SETTINGS: SiigoSettings = {
   payable_account: "22050501",
   refund_bank_account: "11200501",
   refund_cash_account: "11050501",
+  customer_advance_account: "28050501",
+  receivable_account: "13050501",
 };
 
 export function normalizeSiigoSettings(raw: unknown): SiigoSettings {
@@ -637,6 +642,80 @@ export function buildVoucherPayload(payment: AppPayment, invoice: EmittedInvoice
     items: [{ due: { prefix: due?.prefix ?? "", consecutive: due?.consecutive ?? 0, quote: 1, date: invoice.due_date ?? payment.payment_date }, value }],
     payment: { id: paymentId ?? 0, value },
     observations: [`Pago de ${invoice.siigo_name ?? "factura"} · Café Amantti`, payment.notes ?? ""].filter(Boolean).join(" · ").slice(0, 4000),
+  };
+  return { payload, problems };
+}
+
+/**
+ * Money received in an earlier month than its invoice: Siigo can't take a
+ * recibo de caja dated before the invoice, so it goes as an anticipo of the
+ * customer on its own date and is crossed with the invoice on the invoice's.
+ */
+export function isAdvanceOf(paymentDate: string, invoiceDate: string): boolean {
+  return /^\d{4}-\d{2}/.test(paymentDate) && /^\d{4}-\d{2}/.test(invoiceDate) && paymentDate.slice(0, 7) < invoiceDate.slice(0, 7);
+}
+
+/** POST /v1/vouchers body: an "AdvancePayment" recibo de caja (anticipo del cliente) on the day the money came in. */
+export function buildCustomerAdvancePayload(payment: AppPayment, customer: { identification: string | null; branch_office?: number | null }, settings: SiigoSettings) {
+  const problems: string[] = [];
+  if (!settings.voucher_document_id) problems.push("Elige el tipo de recibo de caja en Ajustes → Siigo.");
+  const paymentId = payment.method === "cash" ? settings.voucher_cash_id : payment.method === "transfer" ? settings.voucher_transfer_id : settings.voucher_web_id;
+  if (!paymentId) problems.push("Elige la forma de pago de los recibos de caja para este medio en Ajustes → Siigo.");
+  const { identification } = cleanIdentification(customer.identification);
+  if (!identification) problems.push("La factura no tiene la identificación del cliente.");
+  const value = round2(num(payment.amount));
+  const payload = {
+    document: { id: settings.voucher_document_id ?? 0 },
+    date: payment.payment_date,
+    type: "AdvancePayment",
+    customer: { identification, branch_office: customer.branch_office ?? 0 },
+    payment: { id: paymentId ?? 0, value },
+    observations: ["Anticipo del cliente · Café Amantti", payment.notes ?? ""].filter(Boolean).join(" · ").slice(0, 4000),
+  };
+  return { payload, problems };
+}
+
+/**
+ * POST /v1/journals body that crosses a customer's anticipo with the
+ * invoice it paid: debit the advances account against the anticipo recibo
+ * (RC), credit what the customer owes against the invoice.
+ */
+export function buildCustomerAdvanceCrossPayload(
+  c: { date: string; amount: number; customer_identification: string | null; branch_office?: number | null; invoice: { name: string | null; due_date: string | null }; receipt: { name: string | null; date: string } },
+  settings: SiigoSettings
+) {
+  const problems: string[] = [];
+  if (!settings.advance_journal_document_id) problems.push("Elige el comprobante contable de los anticipos en Ajustes → Siigo.");
+  if (!settings.customer_advance_account) problems.push("Configura la cuenta de anticipos de clientes en Ajustes → Siigo.");
+  if (!settings.receivable_account) problems.push("Configura la cuenta de clientes por cobrar en Ajustes → Siigo.");
+  const { identification } = cleanIdentification(c.customer_identification);
+  if (!identification) problems.push("La factura no tiene la identificación del cliente.");
+  const inv = splitDocumentName(c.invoice.name);
+  if (!inv) problems.push("La factura aún no tiene número de Siigo: envíala primero.");
+  const rc = splitDocumentName(c.receipt.name);
+  if (!rc) problems.push("El anticipo no tiene su recibo de caja de Siigo.");
+  const value = round2(num(c.amount));
+  const customer = { identification, branch_office: c.branch_office ?? 0 };
+  const payload = {
+    document: { id: settings.advance_journal_document_id ?? 0 },
+    date: c.date,
+    items: [
+      {
+        account: { code: settings.customer_advance_account ?? "", movement: "Debit" },
+        customer,
+        due: { prefix: rc?.prefix ?? "", consecutive: rc?.consecutive ?? 0, quote: 1, date: c.receipt.date },
+        description: "Anticipo de cliente",
+        value,
+      },
+      {
+        account: { code: settings.receivable_account ?? "", movement: "Credit" },
+        customer,
+        due: { prefix: inv?.prefix ?? "", consecutive: inv?.consecutive ?? 0, quote: 1, date: c.invoice.due_date ?? c.date },
+        description: "Clientes nacionales",
+        value,
+      },
+    ],
+    observations: `Cruce de anticipo ${c.receipt.name ?? ""} con ${c.invoice.name ?? "factura"} · Café Amantti`.slice(0, 4000),
   };
   return { payload, problems };
 }
