@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { packagingFor, defaultPackaging, cleanRecipe, isJarredCoffee, canHaveRecipe, recipeFromConsumption } from "../packaging";
+import { packagingFor, defaultPackaging, cleanRecipe, isJarredCoffee, isBulkInstantCoffee, canHaveRecipe, recipeFromConsumption } from "../packaging";
 
 describe("packaging recipes", () => {
   it("defaults to the bag plus the profile sticker", () => {
@@ -42,6 +42,13 @@ describe("jarred coffee", () => {
     expect(canHaveRecipe("CAFT-MIC-250G")).toBe(true);
     expect(canHaveRecipe("EMP-FRASCO-200")).toBe(false);
     expect(canHaveRecipe(null)).toBe(false);
+  });
+
+  it("keeps the bulk freeze-dried coffee (kg) apart from the jars", () => {
+    expect(isBulkInstantCoffee("CAFS-LIO-001")).toBe(true);
+    expect(isBulkInstantCoffee("CAFS-LIO-50G")).toBe(false);
+    expect(isJarredCoffee("CAFS-LIO-001")).toBe(false);
+    expect(canHaveRecipe("CAFS-LIO-001")).toBe(false);
   });
 
   it("has no default packaging: its recipe is all it consumes", () => {

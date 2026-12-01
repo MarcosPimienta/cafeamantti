@@ -3,7 +3,7 @@ import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
-const create = vi.hoisted(() => vi.fn(async () => ({ success: true })));
+const create = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ success: true })));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), usePathname: () => "/admin/cuentas-cobro" }));
 vi.mock("@/utils/supabase/client", () => ({ createClient: () => ({}) }));

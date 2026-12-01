@@ -37,7 +37,16 @@ export function cleanRecipe(lines: { code: string; qty: number | string }[]): Pa
  * coffee, so everything it consumes (coffee, jar, lid, label) is its recipe.
  */
 export function isJarredCoffee(code: string | null | undefined): boolean {
-  return !!code && code.startsWith("CAFS-");
+  return !!code && code.startsWith("CAFS-") && !isBulkInstantCoffee(code);
+}
+
+/**
+ * Bulk instant / freeze-dried coffee kept in kg (CAFS-LIO-001): what we pack
+ * jars from ourselves, now and then. A material, not a jar: it has no recipe
+ * and isn't produced in Empaque.
+ */
+export function isBulkInstantCoffee(code: string | null | undefined): boolean {
+  return !!code && code.startsWith("CAFS-") && code.endsWith("-001");
 }
 
 /** References a recipe can be saved for: roasted coffee and jarred coffee. */
