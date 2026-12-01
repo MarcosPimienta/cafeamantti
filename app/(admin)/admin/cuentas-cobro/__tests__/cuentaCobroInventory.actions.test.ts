@@ -37,6 +37,18 @@ describe("a supplier's cuenta de cobro that brings coffee", () => {
     expect(mov).toMatchObject({ inventory_id: "verde", type: "entrada", quantity: 598, unit_cost: 31000, movement_date: "2026-09-18", cuenta_cobro_id: res.id, responsable: "Daniel Ospina" });
   });
 
+  it("enters the bodega chosen on the item; without one, the main bodega", async () => {
+    await createCuentaCobro("gasto", daniel, [verde({ inventory_warehouse_id: "bod-maquila" }), verde({ description: "Otra bolsa", inventory_qty: 2, quantity: 2, total_price: 62000 })]);
+    const [toMaquila, toMain] = db.rows("inventory_movements");
+    expect(toMaquila).toMatchObject({ quantity: 598, warehouse_id: "bod-maquila" });
+    expect(toMain.warehouse_id).toBeUndefined();
+  });
+
+  it("a client's cuenta de cobro drops the bodega with the product", async () => {
+    await createCuentaCobro("ingreso", daniel, [verde({ inventory_warehouse_id: "bod-maquila" })], { debtor_name: "X", debtor_document: "1", debtor_email: "x@x.co", debtor_phone: "3" });
+    expect(db.rows("cuentas_cobro")[0].items[0].inventory_warehouse_id).toBeUndefined();
+  });
+
   it("an item with a product but no quantity is refused before anything is saved", async () => {
     expect(await createCuentaCobro("gasto", daniel, [verde({ inventory_qty: null })])).toMatchObject({ success: false, error: expect.stringMatching(/cuánto entra/) });
     expect(db.rows("cuentas_cobro")).toHaveLength(0);

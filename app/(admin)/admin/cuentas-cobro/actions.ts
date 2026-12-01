@@ -21,6 +21,8 @@ export type CuentaCobroItem = {
   inventory_id?: string | null;
   /** How much of it enters, in the product's unit (kg, unidades…). */
   inventory_qty?: number | null;
+  /** Bodega it enters (none: the main one). */
+  inventory_warehouse_id?: string | null;
 };
 
 /** Products that keep stock, to pick in an item. */
@@ -38,7 +40,7 @@ export async function getStockProducts() {
 }
 
 /** A client's cuenta de cobro carries no products: only a supplier's brings stock. */
-const withoutStock = (items: CuentaCobroItem[]): CuentaCobroItem[] => items.map((i) => ({ ...i, inventory_id: undefined, inventory_qty: undefined }));
+const withoutStock = (items: CuentaCobroItem[]): CuentaCobroItem[] => items.map((i) => ({ ...i, inventory_id: undefined, inventory_qty: undefined, inventory_warehouse_id: undefined }));
 
 /** Items that bring stock, checked before anything is written. */
 function stockProblems(items: CuentaCobroItem[]): string[] {
@@ -89,6 +91,8 @@ async function stockItems(
           molienda: isGrindTracked(p.product_code) ? 'grano' : null,
           created_by: userId,
           cuenta_cobro_id: ccId,
+          // Sent only when chosen: the column defaults to the main bodega (and works before the warehouses migration).
+          ...(item.inventory_warehouse_id ? { warehouse_id: item.inventory_warehouse_id } : {}),
           ...(Number.isFinite(unitCost) && unitCost > 0 ? { unit_cost: unitCost } : {}),
         })
         .select('id')

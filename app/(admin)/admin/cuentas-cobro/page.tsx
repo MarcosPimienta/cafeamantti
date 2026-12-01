@@ -17,11 +17,13 @@ import { useExpenseCategories } from "../settings/categories/useExpenseCategorie
 import { namesOf } from "@/utils/expenses/categories";
 import CuentaCobroPayments from "./CuentaCobroPayments";
 import { canProcess } from "@/utils/cuentasCobro/status";
+import { useWarehouses } from "../inventory/bodegas/useWarehouses";
 import { type Locale } from "@/utils/i18n/translate";
 
 export default function CuentasCobroPage() {
   const tr = useTr();
   const expenseCategories = useExpenseCategories();
+  const wh = useWarehouses();
   const [docLang, setDocLang] = useState<Locale>(tr.locale);
   const [list, setList] = useState<any[]>([]);
   const [clients, setClients] = useState<any[]>([]);
@@ -438,9 +440,9 @@ export default function CuentasCobroPage() {
                     </td>
                     <td className="p-4 text-foreground/70 max-w-xs truncate">
                       {cc.concept || tr("Servicios Prestados")}
-                      {stockedLabel(cc.items, stockProducts) && (
+                      {stockedLabel(cc.items, stockProducts, wh.all) && (
                         <span className="block text-[10px] text-[#9a7a3c] truncate">
-                          {tr("Entró al inventario: {items}.", { items: stockedLabel(cc.items, stockProducts) })}
+                          {tr("Entró al inventario: {items}.", { items: stockedLabel(cc.items, stockProducts, wh.all) })}
                         </span>
                       )}
                     </td>
@@ -805,7 +807,12 @@ export default function CuentasCobroPage() {
                             onChange={(e) => {
                               const updated = [...items];
                               const id = e.target.value || null;
-                              updated[idx] = { ...updated[idx], inventory_id: id, inventory_qty: id ? (updated[idx].inventory_qty ?? (Number(updated[idx].quantity || 0) || null)) : null };
+                              updated[idx] = {
+                                ...updated[idx],
+                                inventory_id: id,
+                                inventory_qty: id ? (updated[idx].inventory_qty ?? (Number(updated[idx].quantity || 0) || null)) : null,
+                                inventory_warehouse_id: id ? updated[idx].inventory_warehouse_id ?? null : null,
+                              };
                               setItems(updated);
                             }}
                             aria-label={tr("Producto que entra al inventario")}
@@ -825,6 +832,20 @@ export default function CuentasCobroPage() {
                                 className="w-28 px-2 py-1.5 bg-white border border-foreground/10 rounded-lg text-xs focus:outline-none"
                               />
                               <span>{stockProducts.find((p) => p.id === item.inventory_id)?.unit ?? ""}</span>
+                              {wh.migrated && wh.warehouses.length > 1 && (
+                                <select
+                                  value={item.inventory_warehouse_id ?? ""}
+                                  onChange={(e) => handleItemChange(idx, 'inventory_warehouse_id', e.target.value || null)}
+                                  aria-label={tr("Bodega donde entra")}
+                                  className="w-full sm:w-56 px-2 py-1.5 bg-white border border-foreground/10 rounded-lg text-xs focus:outline-none"
+                                >
+                                  {wh.warehouses.map((w) => (
+                                    <option key={w.id} value={w.is_default ? "" : w.id}>
+                                      {w.is_default ? tr("{name} (principal)", { name: w.name }) : w.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
                             </>
                           )}
                         </div>
@@ -965,13 +986,18 @@ export default function CuentasCobroPage() {
   );
 }
 
-/** "598 kg Café Verde, 50 unidad Bolsa 250g": what a cuenta de cobro brought into the inventory. */
-function stockedLabel(items: CuentaCobroItem[] | null | undefined, products: { id: string; product_name: string; unit: string | null }[]): string {
+/** "598 kg Café Verde (Bodega Café 11:11), 50 unidad Bolsa 250g": what a cuenta de cobro brought into the inventory, and where, when not the main bodega. */
+function stockedLabel(
+  items: CuentaCobroItem[] | null | undefined,
+  products: { id: string; product_name: string; unit: string | null }[],
+  warehouses: { id: string; name: string }[] = []
+): string {
   return (items ?? [])
     .filter((i) => i.inventory_id)
     .map((i) => {
       const p = products.find((x) => x.id === i.inventory_id);
-      return `${i.inventory_qty ?? ""} ${p?.unit ?? ""} ${p?.product_name ?? ""}`.replace(/\s+/g, " ").trim();
+      const where = i.inventory_warehouse_id ? warehouses.find((w) => w.id === i.inventory_warehouse_id)?.name : null;
+      return `${i.inventory_qty ?? ""} ${p?.unit ?? ""} ${p?.product_name ?? ""}${where ? ` (${where})` : ""}`.replace(/\s+/g, " ").trim();
     })
     .join(", ");
 }
