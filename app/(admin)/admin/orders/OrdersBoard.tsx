@@ -395,6 +395,7 @@ export default function OrdersBoard({
         <div className="flex gap-2 text-xs overflow-x-auto -mx-4 px-4 md:mx-0 md:px-0 md:flex-wrap pb-1 md:pb-0">
           <Toggle checked={onlyOverdue} onChange={setOnlyOverdue} label={tr("Solo atrasadas")} />
           <Toggle checked={onlyUnpaid} onChange={setOnlyUnpaid} label={tr("Solo por cobrar")} />
+          <Toggle checked={onlyUninvoiced} onChange={setOnlyUninvoiced} label={tr("Solo sin factura")} />
           <Toggle checked={showCancelled} onChange={setShowCancelled} label={tr("Mostrar canceladas")} />
           <Toggle checked={showClosed} onChange={setShowClosed} label={tr("Ver cerradas (pagadas y entregadas)")} />
         </div>

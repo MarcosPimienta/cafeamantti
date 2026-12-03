@@ -312,4 +312,5 @@ export const orders: Record<string, string> = {
   "Es esta salida": "This is the salida",
   "Se descontará del inventario hoy lo que le falta a este pedido. Hazlo solo si ninguna salida manual fue esta venta. ¿Continuar?": "What this order still lacks will be deducted from inventory today. Do it only if no manual salida was this sale. Continue?",
   "Ninguna fue esta venta: descontar ahora": "None was this sale: deduct now",
+  "Solo sin factura": "Only uninvoiced",
 };
