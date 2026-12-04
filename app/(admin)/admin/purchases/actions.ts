@@ -1324,8 +1324,14 @@ async function sendPaymentReceipt(supabase: Supabase, userId: string | null, pay
     const doc = await loadDocument(supabase, p.bill_id ? { billId: p.bill_id } : { cuentaCobroId: p.cuenta_cobro_id }, 'pago');
     if (!doc.due) throw new Error('El documento aún no está en Siigo: envíalo primero.');
     const settings = await loadSiigoSettings(supabase);
+    // The document is in Siigo with cents ($363.691,97) and payments are typed
+    // in whole pesos ($363.692): Siigo refuses an egreso over the balance, even
+    // by cents, so the payment that goes past it pays only up to the total.
+    const paidInApp = (doc.payments as { amount: number | string }[]).reduce((s, x) => s + Number(x.amount), 0);
+    const over = round2(paidInApp - Number(doc.total));
+    const amount = over > 0 && over < 1 ? round2(Number(p.amount) - over) : Number(p.amount);
     const { payload, problems } = buildPaymentReceiptPayload(
-      { date: p.payment_date, amount: Number(p.amount), method: p.method, notes: p.notes },
+      { date: p.payment_date, amount, method: p.method, notes: p.notes },
       { supplier_identification: doc.supplierIdentification, ...doc.due, label: doc.label },
       settings
     );

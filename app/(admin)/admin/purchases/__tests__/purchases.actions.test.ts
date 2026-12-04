@@ -121,6 +121,18 @@ describe("purchase invoices (companies)", () => {
     expect(expenses()).toEqual([expect.objectContaining({ category: "Fletes de café verde", expense_type: "COGS", amount: 325000 })]);
   });
 
+  it("a payment in whole pesos over a total with cents pays Siigo only up to the total (FC-1-256: $363.692 vs $363.691,97)", async () => {
+    h.responses["POST /v1/purchases"] = { id: "fc-1", name: "FC-1-256" };
+    await createBill(input);
+    // The invoice's total in Siigo carries cents; the payment was typed rounded.
+    bill().total = 363691.97;
+    h.responses["POST /v1/payment-receipts"] = new Error("The value amount is invalid (items[0].value)");
+    db.rows("payable_payments").push({ id: "pay-1", bill_id: bill().id, payment_date: "2026-11-18", amount: 363692, method: "bank", siigo_status: "error" });
+    h.responses["POST /v1/payment-receipts"] = { id: "rp-7", name: "RP-1-120" };
+    expect(await retryPayablePayment("pay-1")).toMatchObject({ success: true, name: "RP-1-120" });
+    expect(h.calls.find((c) => c.path === "/v1/payment-receipts")!.opts?.body).toMatchObject({ items: [{ value: 363691.97 }], payment: { value: 363691.97 } });
+  });
+
   it("a payment Siigo rejects stays in Flujo de Caja and can be retried or deleted (with its expense)", async () => {
     h.responses["POST /v1/purchases"] = { id: "fc-1", name: "FC-1-240" };
     await createBill(input);
