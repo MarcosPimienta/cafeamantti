@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { 
   Plus, Search, Copy, Download, Trash2, Link2, 
-  ExternalLink, FileText, CheckCircle2, Clock, Wallet, X, Check 
+  ExternalLink, FileText, CheckCircle2, Clock, Wallet, X, Check, Eye 
 } from "lucide-react";
 import { 
   getCuentasCobro, getClients, getSuppliers, createCuentaCobro, getStockProducts, type CuentaCobroItem, 
@@ -16,6 +16,7 @@ import SupportDocumentSiigo from "./SupportDocumentSiigo";
 import { useExpenseCategories } from "../settings/categories/useExpenseCategories";
 import { namesOf } from "@/utils/expenses/categories";
 import CuentaCobroPayments from "./CuentaCobroPayments";
+import CuentaCobroDetail from "./CuentaCobroDetail";
 import { canProcess } from "@/utils/cuentasCobro/status";
 import { useWarehouses } from "../inventory/bodegas/useWarehouses";
 import { type Locale } from "@/utils/i18n/translate";
@@ -39,6 +40,8 @@ export default function CuentasCobroPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
   const [selectedCC, setSelectedCC] = useState<any>(null);
+  // The cuenta de cobro open in "Ver" (its items and what entered the inventory).
+  const [viewCC, setViewCC] = useState<(typeof list)[number] | null>(null);
 
   // Form: Create CC
   const [formType, setFormType] = useState<'gasto' | 'ingreso'>('gasto');
@@ -493,6 +496,13 @@ export default function CuentasCobroPage() {
                       )}
                     </td>
                     <td className="p-4 text-right space-x-2">
+                      <button
+                        onClick={() => setViewCC(cc)}
+                        title={cc.type === 'ingreso' ? tr("Ver cuenta de cobro") : tr("Ver cuenta de cobro y su inventario")}
+                        className="p-2 hover:bg-stone-100 text-foreground/60 hover:text-[#C59F59] rounded-lg transition-colors border border-transparent hover:border-foreground/5 inline-flex"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
                       {cc.status === 'pendiente' ? (
                         <>
                           <button
@@ -536,6 +546,16 @@ export default function CuentasCobroPage() {
           )}
         </div>
       </div>
+
+      {viewCC && (
+        <CuentaCobroDetail
+          cc={viewCC}
+          stockProducts={stockProducts}
+          wh={wh}
+          onClose={() => setViewCC(null)}
+          onChanged={() => { loadData(); wh.reload(); }}
+        />
+      )}
 
       {/* Modal: Create Cuenta de Cobro Request */}
       {isCreateOpen && (
@@ -993,11 +1013,13 @@ function stockedLabel(
   warehouses: { id: string; name: string }[] = []
 ): string {
   return (items ?? [])
-    .filter((i) => i.inventory_id)
+    .flatMap((i) => i.inventory_splits?.length
+      ? i.inventory_splits.map((p) => ({ id: p.inventory_id, qty: p.qty, wh: p.warehouse_id }))
+      : i.inventory_id ? [{ id: i.inventory_id, qty: i.inventory_qty, wh: i.inventory_warehouse_id }] : [])
     .map((i) => {
-      const p = products.find((x) => x.id === i.inventory_id);
-      const where = i.inventory_warehouse_id ? warehouses.find((w) => w.id === i.inventory_warehouse_id)?.name : null;
-      return `${i.inventory_qty ?? ""} ${p?.unit ?? ""} ${p?.product_name ?? ""}${where ? ` (${where})` : ""}`.replace(/\s+/g, " ").trim();
+      const p = products.find((x) => x.id === i.id);
+      const where = i.wh ? warehouses.find((w) => w.id === i.wh)?.name : null;
+      return `${i.qty ?? ""} ${p?.unit ?? ""} ${p?.product_name ?? ""}${where ? ` (${where})` : ""}`.replace(/\s+/g, " ").trim();
     })
     .join(", ");
 }

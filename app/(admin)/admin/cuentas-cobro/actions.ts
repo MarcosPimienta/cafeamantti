@@ -23,6 +23,11 @@ export type CuentaCobroItem = {
   inventory_qty?: number | null;
   /** Bodega it enters (none: the main one). */
   inventory_warehouse_id?: string | null;
+  /**
+   * When the item went in parts (some kg to one bodega, the rest to another),
+   * every part; the fields above then hold the first one.
+   */
+  inventory_splits?: { inventory_id: string; qty: number; warehouse_id?: string | null }[] | null;
 };
 
 /** Products that keep stock, to pick in an item. */
@@ -40,7 +45,7 @@ export async function getStockProducts() {
 }
 
 /** A client's cuenta de cobro carries no products: only a supplier's brings stock. */
-const withoutStock = (items: CuentaCobroItem[]): CuentaCobroItem[] => items.map((i) => ({ ...i, inventory_id: undefined, inventory_qty: undefined, inventory_warehouse_id: undefined }));
+const withoutStock = (items: CuentaCobroItem[]): CuentaCobroItem[] => items.map((i) => ({ ...i, inventory_id: undefined, inventory_qty: undefined, inventory_warehouse_id: undefined, inventory_splits: undefined }));
 
 /** Items that bring stock, checked before anything is written. */
 function stockProblems(items: CuentaCobroItem[]): string[] {
@@ -62,7 +67,16 @@ async function stockItems(
   items: CuentaCobroItem[],
   opts: { date: string; label: string; supplier: string }
 ): Promise<string[]> {
-  const wanted = items.filter((i) => i.inventory_id && Number(i.inventory_qty) > 0);
+  // An item that went in parts writes one entrada per part, all at the item's unit cost.
+  const wanted = items.flatMap((i) => {
+    const parts = i.inventory_splits?.length
+      ? i.inventory_splits.map((p) => ({ inventory_id: p.inventory_id, qty: Number(p.qty), warehouse_id: p.warehouse_id ?? null }))
+      : i.inventory_id && Number(i.inventory_qty) > 0
+        ? [{ inventory_id: i.inventory_id, qty: Number(i.inventory_qty), warehouse_id: i.inventory_warehouse_id ?? null }]
+        : [];
+    const totalQty = parts.reduce((a, p) => a + p.qty, 0);
+    return parts.filter((p) => p.qty > 0).map((p) => ({ ...p, unitCost: Math.round((Number(i.total_price) / totalQty) * 100) / 100 }));
+  });
   if (!wanted.length) return [];
   const { data: products, error } = await supabase
     .from('inventory')
@@ -75,8 +89,8 @@ async function stockItems(
       const p = (products ?? []).find((x) => x.id === item.inventory_id);
       if (!p) throw new Error('Producto del inventario no encontrado.');
       if (!tracksStock(p.category, p.product_code)) throw new Error(`"${p.product_name}" no lleva inventario (servicio o venta por pedido).`);
-      const qty = Number(item.inventory_qty);
-      const unitCost = Math.round((Number(item.total_price) / qty) * 100) / 100;
+      const qty = item.qty;
+      const unitCost = item.unitCost;
       const { data: mov, error: movErr } = await supabase
         .from('inventory_movements')
         .insert({
@@ -92,7 +106,7 @@ async function stockItems(
           created_by: userId,
           cuenta_cobro_id: ccId,
           // Sent only when chosen: the column defaults to the main bodega (and works before the warehouses migration).
-          ...(item.inventory_warehouse_id ? { warehouse_id: item.inventory_warehouse_id } : {}),
+          ...(item.warehouse_id ? { warehouse_id: item.warehouse_id } : {}),
           ...(Number.isFinite(unitCost) && unitCost > 0 ? { unit_cost: unitCost } : {}),
         })
         .select('id')
@@ -746,5 +760,209 @@ export async function registerCuentaCobroIncome(
   } catch (err: any) {
     console.error('Error registering cashflow income for CC:', err.message);
     return { success: false, error: err.message };
+  }
+}
+
+/** One entrada of a cuenta de cobro: which item it comes from, what product, how much and where. */
+export type CuentaCobroStockLine = {
+  /** The movement, when it already exists. */
+  id?: string | null;
+  /** Position of the cuenta de cobro's item it comes from (its value gives the cost). */
+  item_index: number;
+  inventory_id: string;
+  qty: number;
+  warehouse_id?: string | null;
+  unit_cost?: number | null;
+  movement_date?: string | null;
+};
+
+type StockMovementRow = { id: string; inventory_id: string; quantity: number; warehouse_id: string | null; unit_cost: number | null; movement_date: string | null };
+
+/** The item an existing entrada came from: the one with its product (else the first). */
+function itemIndexOf(items: CuentaCobroItem[], inventoryId: string): number {
+  const i = items.findIndex((it) => it.inventory_id === inventoryId || it.inventory_splits?.some((p) => p.inventory_id === inventoryId));
+  return i >= 0 ? i : 0;
+}
+
+/**
+ * What actually entered the inventory with a cuenta de cobro: its entradas as
+ * they are now (an edit made in Entradas shows here too).
+ */
+export async function getCuentaCobroStock(ccId: string): Promise<{ success: boolean; lines?: CuentaCobroStockLine[]; error?: string }> {
+  const supabase = await createClient();
+  try {
+    await checkAdmin(supabase);
+    const { data: cc, error: ccErr } = await supabase.from('cuentas_cobro').select('items').eq('id', ccId).single();
+    if (ccErr || !cc) throw ccErr ?? new Error('Cuenta de cobro no encontrada.');
+    const { data, error } = await supabase
+      .from('inventory_movements')
+      .select('id, inventory_id, quantity, warehouse_id, unit_cost, movement_date')
+      .eq('cuenta_cobro_id', ccId);
+    if (error) throw new Error(/cuenta_cobro_id/.test(error.message) ? MIGRATION_INVENTORY_HINT : error.message);
+    const items = (cc.items ?? []) as CuentaCobroItem[];
+    const lines = ((data ?? []) as StockMovementRow[]).map((m) => ({
+      id: m.id,
+      item_index: itemIndexOf(items, m.inventory_id),
+      inventory_id: m.inventory_id,
+      qty: Number(m.quantity),
+      warehouse_id: m.warehouse_id ?? null,
+      unit_cost: m.unit_cost,
+      movement_date: m.movement_date,
+    }));
+    return { success: true, lines };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/**
+ * Sets what entered the inventory with a supplier's cuenta de cobro: each
+ * line is an entrada (an item can go in parts, e.g. some kg to Bodega Mateo).
+ * Only the inventory changes — the value, the signature, the payments and the
+ * document in Siigo stay as they are — so it works on any cuenta de gasto.
+ * The entradas change by difference: adding, raising and moving to another
+ * bodega first, then lowering and removing, so stock that was already used
+ * only blocks the part that would go below zero. All or nothing.
+ */
+export async function setCuentaCobroStock(ccId: string, lines: CuentaCobroStockLine[]) {
+  const supabase = await createClient();
+  try {
+    const user = await checkAdmin(supabase);
+    const { data: cc, error: ccErr } = await supabase
+      .from('cuentas_cobro')
+      .select('type, number, issuer_name, issue_date, items')
+      .eq('id', ccId)
+      .single();
+    if (ccErr || !cc) throw ccErr ?? new Error('Cuenta de cobro no encontrada.');
+    if (cc.type !== 'gasto') return { success: false, error: 'Solo una cuenta de cobro de proveedor trae producto al inventario.' };
+    const items = (cc.items ?? []) as CuentaCobroItem[];
+
+    for (const l of lines) {
+      if (!items[l.item_index]) return { success: false, error: 'Cada entrada debe salir de un ítem de la cuenta de cobro.' };
+      if (!l.inventory_id) return { success: false, error: 'Elige el producto de cada entrada.' };
+      if (!(Number(l.qty) > 0)) return { success: false, error: 'Indica cuánto entra en cada línea (mayor a cero).' };
+    }
+
+    const productIds = [...new Set(lines.map((l) => l.inventory_id))];
+    const { data: products, error: pErr } = productIds.length
+      ? await supabase.from('inventory').select('id, product_code, product_name, category').in('id', productIds)
+      : { data: [], error: null };
+    if (pErr) throw pErr;
+    for (const id of productIds) {
+      const p = (products ?? []).find((x: { id: string }) => x.id === id);
+      if (!p) return { success: false, error: 'Producto del inventario no encontrado.' };
+      if (!tracksStock(p.category, p.product_code)) return { success: false, error: `"${p.product_name}" no lleva inventario (servicio o venta por pedido).` };
+    }
+
+    const { data: existingData, error: exErr } = await supabase
+      .from('inventory_movements')
+      .select('id, inventory_id, quantity, warehouse_id, unit_cost, movement_date')
+      .eq('cuenta_cobro_id', ccId);
+    if (exErr) throw new Error(/cuenta_cobro_id/.test(exErr.message) ? MIGRATION_INVENTORY_HINT : exErr.message);
+    const existing = (existingData ?? []) as StockMovementRow[];
+    const byId = new Map(existing.map((m) => [m.id, m]));
+
+    // Every part of an item costs the item's value over all its kg.
+    const qtyOfItem = new Map<number, number>();
+    for (const l of lines) qtyOfItem.set(l.item_index, (qtyOfItem.get(l.item_index) ?? 0) + Number(l.qty));
+    const costOf = (l: CuentaCobroStockLine) => {
+      const c = Math.round((Number(items[l.item_index].total_price) / (qtyOfItem.get(l.item_index) as number)) * 100) / 100;
+      return Number.isFinite(c) && c > 0 ? c : null;
+    };
+    const date = existing.find((m) => m.movement_date)?.movement_date ?? cc.issue_date ?? new Date().toISOString().slice(0, 10);
+    const label = `Cuenta de cobro No. ${cc.number ?? ''} · ${cc.issuer_name ?? ''}`;
+    const category = (id: string) => (products ?? []).find((x: { id: string }) => x.id === id)?.category ?? '';
+    const code = (id: string) => (products ?? []).find((x: { id: string }) => x.id === id)?.product_code ?? '';
+
+    const kept = lines.filter((l) => l.id && byId.has(l.id));
+    const added = lines.filter((l) => !l.id || !byId.has(l.id));
+    const keptIds = new Set(kept.map((l) => l.id));
+    const removed = existing.filter((m) => !keptIds.has(m.id));
+    // Raising or moving an entrada only adds stock where it lands; lowering takes it away.
+    const lowers = (l: CuentaCobroStockLine) => {
+      const m = byId.get(l.id as string)!;
+      return m.inventory_id === l.inventory_id && (m.warehouse_id ?? null) === (l.warehouse_id ?? m.warehouse_id ?? null) && Number(l.qty) < Number(m.quantity);
+    };
+    const raises = kept.filter((l) => !lowers(l));
+    const lowered = kept.filter(lowers);
+
+    const undo: (() => PromiseLike<unknown>)[] = [];
+    const fail = (msg: string) => {
+      throw new Error(/Stock insuficiente/.test(msg)
+        ? `No se puede: parte de lo que entró con esta cuenta de cobro ya se usó (${msg})`
+        : msg);
+    };
+    try {
+      for (const l of added) {
+        const { data: mov, error } = await supabase
+          .from('inventory_movements')
+          .insert({
+            inventory_id: l.inventory_id,
+            type: 'entrada',
+            quantity: Number(l.qty),
+            reason: label,
+            responsable: cc.issuer_name,
+            entry_type: entryTypeFor(category(l.inventory_id)),
+            tab_source: 'entrada',
+            movement_date: date,
+            molienda: isGrindTracked(code(l.inventory_id)) ? 'grano' : null,
+            created_by: user.id,
+            cuenta_cobro_id: ccId,
+            ...(l.warehouse_id ? { warehouse_id: l.warehouse_id } : {}),
+            ...(costOf(l) ? { unit_cost: costOf(l) } : {}),
+          })
+          .select('id')
+          .single();
+        if (error || !mov) fail(error?.message ?? 'No se pudo registrar la entrada.');
+        undo.push(() => supabase.from('inventory_movements').delete().eq('id', mov!.id));
+      }
+      for (const l of [...raises, ...lowered]) {
+        const m = byId.get(l.id as string)!;
+        const { error } = await supabase
+          .from('inventory_movements')
+          .update({
+            inventory_id: l.inventory_id,
+            quantity: Number(l.qty),
+            ...(l.warehouse_id ? { warehouse_id: l.warehouse_id } : {}),
+            unit_cost: costOf(l),
+          })
+          .eq('id', m.id);
+        if (error) fail(error.message);
+        undo.push(() => supabase.from('inventory_movements').update({ inventory_id: m.inventory_id, quantity: m.quantity, warehouse_id: m.warehouse_id, unit_cost: m.unit_cost }).eq('id', m.id));
+      }
+      for (const m of removed) {
+        const { data: row } = await supabase.from('inventory_movements').select('*').eq('id', m.id).maybeSingle();
+        const { error } = await supabase.from('inventory_movements').delete().eq('id', m.id);
+        if (error) fail(error.message);
+        if (row) undo.push(() => supabase.from('inventory_movements').insert(row));
+      }
+    } catch (err) {
+      for (const u of undo.reverse()) await u();
+      throw err;
+    }
+
+    // The items say what entered, so the list and a later edit show it.
+    const newItems: CuentaCobroItem[] = items.map((it, idx) => {
+      const mine = lines.filter((l) => l.item_index === idx);
+      const first = mine[0];
+      return {
+        ...it,
+        inventory_id: first?.inventory_id ?? null,
+        inventory_qty: first ? Number(first.qty) : null,
+        inventory_warehouse_id: first?.warehouse_id ?? null,
+        inventory_splits: mine.length > 1 ? mine.map((l) => ({ inventory_id: l.inventory_id, qty: Number(l.qty), warehouse_id: l.warehouse_id ?? null })) : null,
+      };
+    });
+    const { error: upErr } = await supabase.from('cuentas_cobro').update({ items: newItems }).eq('id', ccId);
+    if (upErr) throw upErr;
+
+    for (const id of new Set([...productIds, ...existing.map((m) => m.inventory_id)])) await refreshStandardCost(supabase, id);
+
+    revalidatePath('/admin/cuentas-cobro');
+    revalidatePath('/admin/inventory');
+    return { success: true };
+  } catch (err) {
+    console.error('Error setting cuenta_cobro stock:', (err as Error).message);
+    return { success: false, error: (err as Error).message };
   }
 }

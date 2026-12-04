@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/utils/supabase/server", () => ({ createClient: async () => h.client }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-import { createCuentaCobro, deleteCuentaCobro, getStockProducts, updateCuentaCobro } from "../actions";
+import { createCuentaCobro, deleteCuentaCobro, getCuentaCobroStock, getStockProducts, setCuentaCobroStock, updateCuentaCobro } from "../actions";
 
 let db: FakeDB;
 const stock = () => db.byId("inventory", "verde")!.current_stock;
@@ -86,5 +86,63 @@ describe("a supplier's cuenta de cobro that brings coffee", () => {
     expect(await deleteCuentaCobro(id!)).toMatchObject({ success: true });
     expect(stock()).toBe(0);
     expect(db.rows("cuentas_cobro")).toHaveLength(0);
+  });
+});
+
+describe("fixing what entered the inventory with a cuenta de cobro", () => {
+  const signedInSiigo = async (over: Record<string, unknown> = {}) => {
+    const { id } = await createCuentaCobro("gasto", daniel, [verde(over)], undefined, "2026-11-20");
+    const cc = db.byId("cuentas_cobro", id!)!;
+    Object.assign(cc, { status: "firmada", siigo_ds_id: "ds-53", expense_id: null });
+    return id!;
+  };
+
+  it("shows the entradas as they are now", async () => {
+    const id = await signedInSiigo({ inventory_qty: 94 });
+    const res = await getCuentaCobroStock(id);
+    expect(res.lines).toEqual([expect.objectContaining({ item_index: 0, inventory_id: "verde", qty: 94, movement_date: "2026-11-20" })]);
+  });
+
+  it("corrects the kg and sends a part to another bodega, even when it is signed and in Siigo", async () => {
+    const id = await signedInSiigo({ inventory_qty: 94 });
+    const [mov] = db.rows("inventory_movements");
+    const res = await setCuentaCobroStock(id, [
+      { id: mov.id as string, item_index: 0, inventory_id: "verde", qty: 498 },
+      { item_index: 0, inventory_id: "verde", qty: 100, warehouse_id: "bod-mateo" },
+    ]);
+    expect(res).toMatchObject({ success: true });
+    expect(stock()).toBe(598);
+    const movs = db.rows("inventory_movements");
+    expect(movs).toHaveLength(2);
+    // Both parts cost the item's value over all its kg: $18.538.000 / 598 kg.
+    expect(movs[0]).toMatchObject({ id: mov.id, quantity: 498, unit_cost: 31000 });
+    expect(movs[1]).toMatchObject({ quantity: 100, warehouse_id: "bod-mateo", unit_cost: 31000, movement_date: "2026-11-20", cuenta_cobro_id: id });
+    const cc = db.byId("cuentas_cobro", id)!;
+    expect(cc.siigo_ds_id).toBe("ds-53");
+    expect((cc.items as { inventory_splits?: unknown }[])[0].inventory_splits).toEqual([
+      { inventory_id: "verde", qty: 498, warehouse_id: null },
+      { inventory_id: "verde", qty: 100, warehouse_id: "bod-mateo" },
+    ]);
+  });
+
+  it("lowering what was already used is refused, and nothing changes", async () => {
+    const id = await signedInSiigo();
+    db.rows("inventory_movements").push({ id: "tostion", inventory_id: "verde", type: "salida", quantity: -500, era: "v2" });
+    db.byId("inventory", "verde")!.current_stock = 98;
+    const [mov] = db.rows("inventory_movements");
+    const res = await setCuentaCobroStock(id, [
+      { item_index: 0, inventory_id: "verde", qty: 10, warehouse_id: "bod-mateo" },
+      { id: mov.id as string, item_index: 0, inventory_id: "verde", qty: 400 },
+    ]);
+    expect(res).toMatchObject({ success: false, error: expect.stringMatching(/ya se usó/) });
+    expect(stock()).toBe(98);
+    expect(db.rows("inventory_movements").filter((m) => m.cuenta_cobro_id === id)).toEqual([expect.objectContaining({ quantity: 598 })]);
+  });
+
+  it("a line without kg or from a client's cuenta is refused", async () => {
+    const id = await signedInSiigo();
+    expect(await setCuentaCobroStock(id, [{ item_index: 0, inventory_id: "verde", qty: 0 }])).toMatchObject({ success: false, error: expect.stringMatching(/cuánto entra/) });
+    expect(await setCuentaCobroStock(id, [{ item_index: 3, inventory_id: "verde", qty: 5 }])).toMatchObject({ success: false });
+    expect(stock()).toBe(598);
   });
 });
