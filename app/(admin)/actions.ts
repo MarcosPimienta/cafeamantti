@@ -3277,7 +3277,15 @@ export async function updateMovement(
     .eq('id', id)
     .single();
   if (selErr || !movRow) throw new Error('Movimiento no encontrado');
-  const mov = movRow as { inventory_id: string; quantity: number; income_id: string | null; reason: string | null; exit_kind?: string | null };
+  const mov = movRow as { inventory_id: string; quantity: number; income_id: string | null; reason: string | null; exit_kind?: string | null; type?: string; unit_cost?: number | null; cuenta_cobro_id?: string | null; purchase_bill_id?: string | null };
+  // An entrada from a cuenta de cobro or a purchase bill is worth what the
+  // document says: new kg spread that same value (else the cost per kg,
+  // figured on the old kg, would multiply the coffee's value).
+  const fromDocument = mov.type === 'entrada' && (mov.cuenta_cobro_id || mov.purchase_bill_id);
+  const oldQty = Number(mov.quantity);
+  const keptCost = fromDocument && mov.unit_cost != null && oldQty > 0 && newQty > 0 && newQty !== oldQty
+    ? Math.round(((Number(mov.unit_cost) * oldQty) / newQty) * 100) / 100
+    : null;
   if (mov.income_id && saleAmount !== undefined && !(saleAmount > 0)) {
     throw new Error('El valor cobrado debe ser mayor a cero.');
   }
@@ -3299,9 +3307,11 @@ export async function updateMovement(
       entry_type: entry_type || null,
       molienda: grind,
       ...(exit ? { exit_kind: exit.kind, exit_to: exit.to?.trim() || null } : {}),
+      ...(keptCost !== null ? { unit_cost: keptCost } : {}),
     })
     .eq('id', id);
   if (error) throw new Error(error.message);
+  if (keptCost !== null) await refreshStandardCost(supabase, mov.inventory_id);
 
   // The database applied only the difference to the stock (and refused the
   // edit if it left the product below zero).

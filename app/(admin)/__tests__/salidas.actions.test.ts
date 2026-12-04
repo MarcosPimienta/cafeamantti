@@ -196,3 +196,22 @@ describe("authorization", () => {
     expect(db.rows("inventory_movements")).toHaveLength(0);
   });
 });
+
+describe("updateMovement — an entrada from a document keeps the document's value", () => {
+  const entrada = (over: Record<string, unknown>) => {
+    db.rows("inventory_movements").push({ id: "e1", inventory_id: "inv-cold", type: "entrada", quantity: 1, unit_cost: 16830000, era: "v2", tab_source: "entrada", ...over });
+    db.byId("inventory", "inv-cold")!.current_stock = Number(db.byId("inventory", "inv-cold")!.current_stock) + Number(over.quantity ?? 1);
+  };
+
+  it("a cuenta de cobro's entrada corrected from 1 to 543 kg spreads its $16.830.000 over the 543 kg", async () => {
+    entrada({ cuenta_cobro_id: "cc-1" });
+    await updateMovement("e1", 543, "2026-11-20");
+    expect(db.byId("inventory_movements", "e1")).toMatchObject({ quantity: 543, unit_cost: 30994.48 });
+  });
+
+  it("a manual entrada keeps its cost per unit", async () => {
+    entrada({ unit_cost: 31000 });
+    await updateMovement("e1", 10, "2026-11-20");
+    expect(db.byId("inventory_movements", "e1")).toMatchObject({ quantity: 10, unit_cost: 31000 });
+  });
+});

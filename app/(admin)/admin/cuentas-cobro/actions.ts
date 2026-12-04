@@ -778,10 +778,28 @@ export type CuentaCobroStockLine = {
 
 type StockMovementRow = { id: string; inventory_id: string; quantity: number; warehouse_id: string | null; unit_cost: number | null; movement_date: string | null };
 
-/** The item an existing entrada came from: the one with its product (else the first). */
-function itemIndexOf(items: CuentaCobroItem[], inventoryId: string): number {
-  const i = items.findIndex((it) => it.inventory_id === inventoryId || it.inventory_splits?.some((p) => p.inventory_id === inventoryId));
-  return i >= 0 ? i : 0;
+/**
+ * The item each existing entrada came from. Several items can bring the same
+ * product, so an entrada goes to the item of its product whose kg (or the kg
+ * it was written with, or its cost per kg) match it, one entrada per item
+ * when possible; else the first item of its product; else the first item.
+ */
+function itemIndexes(items: CuentaCobroItem[], movs: { inventory_id: string; quantity: number; unit_cost: number | null }[]): number[] {
+  const of = (id: string) => items.map((it, i) => ({ it, i })).filter(({ it }) => it.inventory_id === id || it.inventory_splits?.some((p) => p.inventory_id === id));
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01 * Math.max(1, Math.abs(b));
+  const taken = new Set<number>();
+  return movs.map((m) => {
+    const mine = of(m.inventory_id);
+    const qty = Number(m.quantity);
+    const matches = ({ it }: { it: CuentaCobroItem }) =>
+      near(Number(it.inventory_qty), qty) || near(Number(it.quantity), qty) ||
+      it.inventory_splits?.some((p) => near(Number(p.qty), qty)) ||
+      (m.unit_cost != null && Number(it.inventory_qty) > 0 && near(Number(it.total_price) / Number(it.inventory_qty), Number(m.unit_cost)));
+    const pick = mine.find((c) => !taken.has(c.i) && matches(c)) ?? mine.find(matches) ?? mine.find((c) => !taken.has(c.i)) ?? mine[0];
+    const i = pick?.i ?? 0;
+    taken.add(i);
+    return i;
+  });
 }
 
 /**
@@ -800,9 +818,11 @@ export async function getCuentaCobroStock(ccId: string): Promise<{ success: bool
       .eq('cuenta_cobro_id', ccId);
     if (error) throw new Error(/cuenta_cobro_id/.test(error.message) ? MIGRATION_INVENTORY_HINT : error.message);
     const items = (cc.items ?? []) as CuentaCobroItem[];
-    const lines = ((data ?? []) as StockMovementRow[]).map((m) => ({
+    const movs = (data ?? []) as StockMovementRow[];
+    const idx = itemIndexes(items, movs);
+    const lines = movs.map((m, k) => ({
       id: m.id,
-      item_index: itemIndexOf(items, m.inventory_id),
+      item_index: idx[k],
       inventory_id: m.inventory_id,
       qty: Number(m.quantity),
       warehouse_id: m.warehouse_id ?? null,

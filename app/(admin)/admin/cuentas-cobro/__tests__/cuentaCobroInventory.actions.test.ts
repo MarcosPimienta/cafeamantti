@@ -145,4 +145,20 @@ describe("fixing what entered the inventory with a cuenta de cobro", () => {
     expect(await setCuentaCobroStock(id, [{ item_index: 3, inventory_id: "verde", qty: 5 }])).toMatchObject({ success: false });
     expect(stock()).toBe(598);
   });
+
+  it("two items of the same product: each entrada finds its own item (CC 43: 94 kg + 140 kg typed as 1)", async () => {
+    const { id } = await createCuentaCobro("gasto", daniel, [
+      verde({ description: "Típica", quantity: 94, inventory_qty: 94, total_price: 2820000 }),
+      verde({ description: "11:11", quantity: 140, inventory_qty: 1, total_price: 4200000 }),
+      verde({ description: "Mateo", quantity: 327, inventory_id: null, inventory_qty: null, total_price: 9810000 }),
+    ]);
+    // The 1 kg was corrected to 140 kg in Entradas, keeping $4.200.000/kg.
+    const wrong = db.rows("inventory_movements").find((m) => m.quantity === 1)!;
+    Object.assign(wrong, { quantity: 140 });
+    const { lines } = await getCuentaCobroStock(id!);
+    expect(lines!.map((l) => [l.qty, l.item_index])).toEqual([[94, 0], [140, 1]]);
+
+    expect(await setCuentaCobroStock(id!, [...lines!, { item_index: 2, inventory_id: "verde", qty: 327, warehouse_id: "bod-mateo" }])).toMatchObject({ success: true });
+    expect(db.rows("inventory_movements").map((m) => [m.quantity, m.unit_cost])).toEqual([[94, 30000], [140, 30000], [327, 30000]]);
+  });
 });
