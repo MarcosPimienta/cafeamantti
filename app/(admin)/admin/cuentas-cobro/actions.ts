@@ -791,11 +791,13 @@ function itemIndexes(items: CuentaCobroItem[], movs: { inventory_id: string; qua
   return movs.map((m) => {
     const mine = of(m.inventory_id);
     const qty = Number(m.quantity);
-    const matches = ({ it }: { it: CuentaCobroItem }) =>
-      near(Number(it.inventory_qty), qty) || near(Number(it.quantity), qty) ||
-      it.inventory_splits?.some((p) => near(Number(p.qty), qty)) ||
-      (m.unit_cost != null && Number(it.inventory_qty) > 0 && near(Number(it.total_price) / Number(it.inventory_qty), Number(m.unit_cost)));
-    const pick = mine.find((c) => !taken.has(c.i) && matches(c)) ?? mine.find(matches) ?? mine.find((c) => !taken.has(c.i)) ?? mine[0];
+    // The kg say the most; the cost per kg only tells items apart when their prices differ.
+    const sameQty = ({ it }: { it: CuentaCobroItem }) =>
+      near(Number(it.inventory_qty), qty) || near(Number(it.quantity), qty) || !!it.inventory_splits?.some((p) => near(Number(p.qty), qty));
+    const sameCost = ({ it }: { it: CuentaCobroItem }) =>
+      m.unit_cost != null && Number(it.inventory_qty) > 0 && near(Number(it.total_price) / Number(it.inventory_qty), Number(m.unit_cost));
+    const free = (c: { i: number }) => !taken.has(c.i);
+    const pick = mine.find((c) => free(c) && sameQty(c)) ?? mine.find(sameQty) ?? mine.find((c) => free(c) && sameCost(c)) ?? mine.find(free) ?? mine[0];
     const i = pick?.i ?? 0;
     taken.add(i);
     return i;
@@ -815,7 +817,8 @@ export async function getCuentaCobroStock(ccId: string): Promise<{ success: bool
     const { data, error } = await supabase
       .from('inventory_movements')
       .select('id, inventory_id, quantity, warehouse_id, unit_cost, movement_date')
-      .eq('cuenta_cobro_id', ccId);
+      .eq('cuenta_cobro_id', ccId)
+      .order('created_at', { ascending: true });
     if (error) throw new Error(/cuenta_cobro_id/.test(error.message) ? MIGRATION_INVENTORY_HINT : error.message);
     const items = (cc.items ?? []) as CuentaCobroItem[];
     const movs = (data ?? []) as StockMovementRow[];

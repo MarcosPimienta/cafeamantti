@@ -161,4 +161,17 @@ describe("fixing what entered the inventory with a cuenta de cobro", () => {
     expect(await setCuentaCobroStock(id!, [...lines!, { item_index: 2, inventory_id: "verde", qty: 327, warehouse_id: "bod-mateo" }])).toMatchObject({ success: true });
     expect(db.rows("inventory_movements").map((m) => [m.quantity, m.unit_cost])).toEqual([[94, 30000], [140, 30000], [327, 30000]]);
   });
+
+  it("after saving, every entrada is shown on its item even when all items cost the same per kg", async () => {
+    const { id } = await createCuentaCobro("gasto", daniel, [
+      verde({ description: "Típica", quantity: 94, inventory_qty: 94, total_price: 2820000 }),
+      verde({ description: "11:11", quantity: 140, inventory_qty: 140, total_price: 4200000 }),
+      verde({ description: "Mateo", quantity: 327, inventory_qty: 327, total_price: 9810000, inventory_warehouse_id: "bod-mateo" }),
+    ]);
+    // The Mateo entrada comes first from the database.
+    const movs = db.rows("inventory_movements");
+    movs.unshift(movs.pop()!);
+    const { lines } = await getCuentaCobroStock(id!);
+    expect(lines!.map((l) => [l.qty, l.item_index]).sort((a, b) => a[1] - b[1])).toEqual([[94, 0], [140, 1], [327, 2]]);
+  });
 });

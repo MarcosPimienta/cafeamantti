@@ -250,4 +250,6 @@ export const purchases: Record<string, string> = {
   "Guardando…": "Saving…",
   "Guardar inventario": "Save inventory",
   "Inventario actualizado.": "Inventory updated.",
+  "Costo guardado hoy": "Cost saved today",
+  "Hay entradas guardadas con un costo por kg distinto al de su ítem (tachado). «Guardar inventario» las corrige.": "Some saved entries have a cost per kg different from their item's (struck through). «Save inventory» fixes them.",
 };

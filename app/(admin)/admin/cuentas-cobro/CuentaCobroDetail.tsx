@@ -63,7 +63,10 @@ export default function CuentaCobroDetail({
     return q > 0 ? Number(items[l.item_index]?.total_price ?? 0) / q : 0;
   };
 
-  const dirty = JSON.stringify(lines) !== JSON.stringify(saved);
+  // A saved entrada whose cost per kg is not the item's (e.g. kg edited in Entradas).
+  const wrongCost = (l: CuentaCobroStockLine) => !!l.id && l.unit_cost != null && Math.abs(Number(l.unit_cost) - costOf(l)) > 0.5;
+  const costsToFix = (lines ?? []).some(wrongCost);
+  const dirty = JSON.stringify(lines) !== JSON.stringify(saved) || costsToFix;
   const change = (idx: number, patch: Partial<CuentaCobroStockLine>) =>
     setLines((ls) => (ls ?? []).map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   const addLine = () =>
@@ -208,6 +211,11 @@ export default function CuentaCobroDetail({
                         </select>
                       )}
                       <span className="text-[11px] text-foreground/50 whitespace-nowrap">
+                        {wrongCost(l) && (
+                          <span className="text-red-600 line-through mr-1" title={tr("Costo guardado hoy")}>
+                            {tr("{cost}/{unit}", { cost: formatCOP(Number(l.unit_cost)), unit: unitOf(l.inventory_id) || "u" })}
+                          </span>
+                        )}
                         {tr("{cost}/{unit}", { cost: formatCOP(costOf(l)), unit: unitOf(l.inventory_id) || "u" })}
                       </span>
                       <button
@@ -228,6 +236,11 @@ export default function CuentaCobroDetail({
                     <Plus className="w-3.5 h-3.5" /> {tr("Agregar entrada")}
                   </button>
                 </div>
+              )}
+              {costsToFix && (
+                <p className="text-xs text-red-600">
+                  {tr("Hay entradas guardadas con un costo por kg distinto al de su ítem (tachado). «Guardar inventario» las corrige.")}
+                </p>
               )}
               {error && <p className="text-xs text-red-600">{error}</p>}
               {notice && <p className="text-xs text-green-700">{notice}</p>}
