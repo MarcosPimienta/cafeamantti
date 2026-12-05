@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { LogOut, Settings } from "lucide-react";
-import { createClient } from '@/utils/supabase/server';
+import { getAdminSession } from '@/utils/auth/admin';
 import { redirect } from 'next/navigation';
 import AdminNav from "./AdminNav";
 import AdminMobileNav from "./AdminMobileNav";
@@ -17,22 +17,9 @@ export default async function AdminLayout({
 }) {
   const locale = await getLocale();
   const tr = translator(locale);
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect('/login');
-  }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (profile?.role !== 'admin') {
-    redirect('/dashboard');
-  }
+  const { user, isAdmin } = await getAdminSession();
+  if (!user) redirect('/login');
+  if (!isAdmin) redirect('/dashboard');
 
   return (
     <AdminI18nProvider locale={locale}>

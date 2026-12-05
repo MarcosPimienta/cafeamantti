@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
+import { getAdminSession } from "@/utils/auth/admin";
 import { revalidatePath } from "next/cache";
 import {
   COFFEE_PROFILES,
@@ -40,18 +41,7 @@ import { canHaveRecipe, cleanRecipe, type PackagingLine, type PackagingRecipes }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function checkIsAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (!user) return false;
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  return profile?.role === 'admin';
+  return (await getAdminSession()).isAdmin;
 }
 
 export async function getCurrentUserProfile() {
