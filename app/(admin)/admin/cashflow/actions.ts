@@ -423,6 +423,11 @@ export async function deleteExpenseDirect(id: string) {
   const { data: old, error: getErr } = await supabase.from('cashflow_expenses').select('*').eq('id', id).single();
   if (getErr) return { error: getErr.message };
 
+  // A supplier payment's salida goes with its payment (Compras / Cuentas de cobro):
+  // deleting it alone left the payment, and its egreso in Siigo, still counted.
+  const { data: owner } = await supabase.from('payable_payments').select('id').contains('expense_ids', [id]).limit(1);
+  if ((owner ?? []).length) return { error: 'Esta salida es el pago de una factura o cuenta de cobro: elimínalo desde Compras o Cuentas de cobro.' };
+
   const { error } = await supabase.from('cashflow_expenses').delete().eq('id', id);
   if (error) return { error: error.message };
 

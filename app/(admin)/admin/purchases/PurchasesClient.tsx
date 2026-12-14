@@ -390,8 +390,13 @@ export function PaymentList({ payments, onDone }: { payments: PayablePayment[]; 
                   <RefreshCw className="w-3.5 h-3.5" />
                 </button>
               )}
-              {p.siigo_status !== "enviado" && (
+              {p.siigo_status !== "enviado" ? (
                 <button type="button" disabled={isPending} onClick={() => run(() => deletePayablePayment(p.id), tr("Pago eliminado (también su salida en Flujo de Caja)."), tr("¿Eliminar este pago? También se borra su salida en Flujo de Caja."))} aria-label={tr("Eliminar pago")} className="text-foreground/40 hover:text-red-600 disabled:opacity-40">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              ) : p.method !== "advance" && (
+                // The API cannot annul an egreso: once annulled by hand in Siigo, the payment can go here.
+                <button type="button" disabled={isPending} onClick={() => run(() => deletePayablePayment(p.id, { annulledInSiigo: true }), tr("Pago eliminado (también su salida en Flujo de Caja)."), tr("¿Ya anulaste el egreso {name} en Siigo? Solo entonces elimina este pago: también se borra su salida en Flujo de Caja.", { name: p.siigo_name ?? "" }))} aria-label={tr("Eliminar pago (egreso anulado en Siigo)")} title={tr("Eliminar pago (egreso anulado en Siigo)")} className="text-foreground/30 hover:text-red-600 disabled:opacity-40">
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}

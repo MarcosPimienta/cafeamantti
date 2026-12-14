@@ -252,4 +252,7 @@ export const purchases: Record<string, string> = {
   "Inventario actualizado.": "Inventory updated.",
   "Costo guardado hoy": "Cost saved today",
   "Hay entradas guardadas con un costo por kg distinto al de su ítem (tachado). «Guardar inventario» las corrige.": "Some saved entries have a cost per kg different from their item's (struck through). «Save inventory» fixes them.",
+  "Eliminar pago (egreso anulado en Siigo)": "Delete payment (receipt voided in Siigo)",
+  "¿Ya anulaste el egreso {name} en Siigo? Solo entonces elimina este pago: también se borra su salida en Flujo de Caja.": "Did you already void receipt {name} in Siigo? Only then delete this payment: its outflow in Cash Flow is deleted too.",
+  "Esta salida es el pago de una factura o cuenta de cobro: elimínalo desde Compras o Cuentas de cobro.": "This outflow is the payment of a bill or cuenta de cobro: delete it from Purchases or Cuentas de cobro.",
 };

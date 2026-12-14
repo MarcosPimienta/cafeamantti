@@ -241,6 +241,10 @@ class Query implements PromiseLike<{ data: any; error: FakeError | null; count?:
     this.filters.push((r) => vs.includes(r[col]));
     return this;
   }
+  contains(col: string, vs: unknown[]) {
+    this.filters.push((r) => Array.isArray(r[col]) && vs.every((v) => (r[col] as unknown[]).includes(v)));
+    return this;
+  }
   is(col: string, v: unknown) {
     this.filters.push((r) => (r[col] ?? null) === v);
     return this;

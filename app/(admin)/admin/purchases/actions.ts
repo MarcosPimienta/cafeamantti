@@ -1361,12 +1361,16 @@ export async function retryPayablePayment(paymentId: string) {
 }
 
 /** Removes a payment whose egreso is not in Siigo, with its Flujo de Caja expenses. */
-export async function deletePayablePayment(paymentId: string) {
+/**
+ * `annulledInSiigo`: the admin confirms the egreso was already annulled in
+ * Siigo (the API cannot annul it), so a payment sent there can go too.
+ */
+export async function deletePayablePayment(paymentId: string, opts: { annulledInSiigo?: boolean } = {}) {
   const { supabase } = await requireAdmin();
   return guard(async () => {
     const { data: p, error } = await supabase.from('payable_payments').select('id, siigo_status, expense_ids, bill_id').eq('id', paymentId).single();
     if (error || !p) throw error ?? new Error('Pago no encontrado.');
-    if (p.siigo_status === 'enviado') throw new Error('El egreso ya está en Siigo: anúlalo allá primero.');
+    if (p.siigo_status === 'enviado' && !opts.annulledInSiigo) throw new Error('El egreso ya está en Siigo: anúlalo allá primero.');
     if (p.bill_id) {
       // A partial credit note moved part of this payment to saldo a favor: undo the note first.
       const { data: notes } = await supabase.from('purchase_credit_notes').select('number, paid, partial').eq('bill_id', p.bill_id);

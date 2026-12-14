@@ -5,7 +5,7 @@ const h = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/utils/supabase/server", () => ({ createClient: async () => h.client }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-import { createExpenseDirect, createSplitExpense, updateExpenseDirect } from "../actions";
+import { createExpenseDirect, createSplitExpense, deleteExpenseDirect, updateExpenseDirect } from "../actions";
 
 let db: FakeDB;
 beforeEach(() => {
@@ -95,5 +95,18 @@ describe("one payment split into several categories", () => {
     expect(db.rows("cashflow_expenses")).toHaveLength(0);
     expect(await createSplitExpense("2026-10-21", { concept: "Pago" }, [{ category: RETE, amount: 1, expense_type: "BALANCE" }, { category: "", amount: 2, expense_type: "OPEX" }])).toMatchObject({ error: "Cada línea necesita categoría y un valor mayor a cero." });
     expect(await createSplitExpense("2026-10-21", { concept: "Pago" }, [{ category: "Maquinaria y Equipo (PUC 1520)", amount: 1, expense_type: "CAPEX" }, { category: RETE, amount: 2, expense_type: "BALANCE" }])).toMatchObject({ error: "Un activo fijo se registra solo, no en un gasto dividido." });
+  });
+});
+
+describe("deleting a salida in Flujo de Caja", () => {
+  it("refuses a supplier payment's salida: it goes with its payment, from Compras or Cuentas de cobro", async () => {
+    const res = await createExpenseDirect("2026-11-21", { concept: "Abono cuenta de cobro", category: "Compras", amount: 2000000 });
+    const id = (res.data as { id: string }).id;
+    db.rows("payable_payments").push({ id: "pay-1", amount: 2000000, expense_ids: [id] });
+    expect(await deleteExpenseDirect(id)).toMatchObject({ error: expect.stringContaining("Cuentas de cobro") });
+    expect(db.rows("cashflow_expenses")).toHaveLength(1);
+    db.rows("payable_payments")[0].expense_ids = [];
+    expect(await deleteExpenseDirect(id)).toMatchObject({ success: true });
+    expect(db.rows("cashflow_expenses")).toHaveLength(0);
   });
 });

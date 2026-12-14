@@ -147,6 +147,19 @@ describe("purchase invoices (companies)", () => {
     expect(await deletePayablePayment(p.id)).toMatchObject({ success: true });
     expect(expenses()).toHaveLength(0);
   });
+
+  it("a payment whose egreso was annulled by hand in Siigo can be deleted once the admin confirms it", async () => {
+    h.responses["POST /v1/purchases"] = { id: "fc-1", name: "FC-1-240" };
+    await createBill(input);
+    h.responses["POST /v1/payment-receipts"] = { id: "rp-9", name: "RP-1-109" };
+    await registerPayablePayment({ billId: bill().id }, { date: "2026-11-21", amount: 200000, method: "bank" });
+    const p = db.rows("payable_payments")[0];
+    expect(p.siigo_status).toBe("enviado");
+    expect(await deletePayablePayment(p.id)).toMatchObject({ success: false, error: expect.stringContaining("anúlalo") });
+    expect(await deletePayablePayment(p.id, { annulledInSiigo: true })).toMatchObject({ success: true });
+    expect(db.rows("payable_payments")).toHaveLength(0);
+    expect(expenses()).toHaveLength(0);
+  });
 });
 
 describe("paying a signed cuenta de cobro", () => {
