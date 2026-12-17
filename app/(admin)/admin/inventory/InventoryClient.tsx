@@ -1942,13 +1942,18 @@ export function TostionTab({
   inventory,
   onStocksUpdate,
   era,
+  warehouses,
 }: {
   inventory: InventoryItem[];
   onStocksUpdate: (updates: { id: string; newStock: number }[]) => void;
   era: 'v1' | 'v2';
+  /** Active bodegas (after the warehouses migration); none = no bodega field. */
+  warehouses?: Warehouse[];
 }) {
   const tr = useTr();
   const initForm = {
+    /** Where the green coffee leaves from ("" = the main bodega). */
+    warehouseId: "",
     inputInventoryId: "",
     outputInventoryId: "",
     inputQty: "",
@@ -2035,7 +2040,7 @@ export function TostionTab({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const { inputInventoryId, outputInventoryId, inputQty, rendimiento, outputQty, date, notes } = form;
+    const { inputInventoryId, outputInventoryId, inputQty, rendimiento, outputQty, date, notes, warehouseId } = form;
 
     if (!inputInventoryId || !outputInventoryId || !inputQty || !outputQty) {
       setFeedback({ type: "error", msg: tr("Completa los campos obligatorios") });
@@ -2050,7 +2055,8 @@ export function TostionTab({
           parseFloat(inputQty),
           parseFloat(rendimiento) / 100,
           date,
-          notes || undefined
+          notes || undefined,
+          warehouseId || null
         );
 
         if (!res.success) {
@@ -2181,6 +2187,21 @@ export function TostionTab({
               <div><p className={labelCls}>{tr("Entrada Verde")}</p><p className="font-bold">{tr("{inputNum} kg", { inputNum: inputNum.toFixed(2) })}</p></div>
               <div><p className={labelCls}>{tr("Pérdida (Merma)")}</p><p className="font-bold text-red-600">{tr("{lossKg} kg", { lossKg: lossKg.toFixed(2) })}</p></div>
               <div><p className={labelCls}>{tr("% Pérdida")}</p><p className="font-bold text-xl">{lossPct.toFixed(1)}%</p></div>
+            </div>
+          )}
+
+          {warehouses && warehouses.length > 1 && (
+            <div className="mb-5">
+              <WarehouseSelect
+                id="tos-wh"
+                label={tr("Bodega de donde sale el verde")}
+                labelClassName={labelCls}
+                className={inputCls}
+                warehouses={warehouses}
+                value={form.warehouseId}
+                onChange={(v) => setForm({ ...form, warehouseId: v })}
+              />
+              <p className="text-[11px] text-foreground/50 mt-1">{tr("El café tostado entra a la bodega principal.")}</p>
             </div>
           )}
 

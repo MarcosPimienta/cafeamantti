@@ -2080,7 +2080,9 @@ export async function createTostionBatch(
   inputQtyKg: number,
   rendimientoPct: number,
   date: string,
-  notes?: string
+  notes?: string,
+  /** Bodega the green coffee leaves from; none = the main one. The roasted coffee enters the main one. */
+  verdeWarehouseId?: string | null
 ) {
   const isAdmin = await checkIsAdmin();
   if (!isAdmin) throw new Error('Unauthorized');
@@ -2116,6 +2118,7 @@ export async function createTostionBatch(
       movement_date: date,
       reason: `Tostión → Café Tostado${notes ? ` — ${notes}` : ''}`,
       tab_source: 'prod_consumo', // Keep using same tab_source or create 'tostion'
+      ...(verdeWarehouseId ? { warehouse_id: verdeWarehouseId } : {}),
     });
     undo.push(() => supabase.from('inventory_movements').delete().eq('id', mId1));
     const newVerdeStock = await _stockOf(supabase, verdeInventoryId);

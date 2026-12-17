@@ -72,7 +72,7 @@ export default function ProduccionClient({ initialStep }: { initialStep: Product
       </nav>
 
       {step === "trilla" && <TrillaTab inventory={inventory} onStocksUpdate={updateStocks} era="v2" />}
-      {step === "tostion" && <TostionTab inventory={inventory} onStocksUpdate={updateStocks} era="v2" />}
+      {step === "tostion" && <TostionTab inventory={inventory} onStocksUpdate={(u) => { updateStocks(u); wh.reload(); }} era="v2" warehouses={wh.migrated ? wh.warehouses : undefined} />}
       {step === "empaque" && <ProdAltasTab inventory={inventory} onStocksUpdate={updateStocks} era="v2" />}
       {step === "reempaque" && <ReempaqueTab inventory={inventory} onStocksUpdate={updateStocks} era="v2" />}
       {step === "cold_brew" && (

@@ -92,4 +92,17 @@ describe("registering a roast batch", () => {
     expect(db.byId("inventory", "tkg")!.current_stock).toBeCloseTo(152.63);
     expect(db.rows("inventory_movements")).toHaveLength(2); // only the 8 Oct ones
   });
+
+  it("takes the green coffee from the bodega chosen (the 327 kg in Bodega Mateo); the roasted one enters the main bodega", async () => {
+    const res = await createTostionBatch("verde", "tkg", 90.5, 0.835, "2026-12-12", "Tostion Amantti Lavado Cafe 11:11", "bod-mateo");
+    expect(res).toMatchObject({ success: true });
+    const moves = db.rows("inventory_movements").filter((m) => m.movement_date === "2026-12-12");
+    expect(moves.find((m) => m.inventory_id === "verde")).toMatchObject({ quantity: -90.5, warehouse_id: "bod-mateo" });
+    expect(moves.find((m) => m.inventory_id === "tkg")?.warehouse_id ?? null).toBeNull();
+  });
+
+  it("without a bodega, the green coffee leaves the main one as before", async () => {
+    expect(await createTostionBatch("verde", "tkg", 10, 0.82, "2026-12-12")).toMatchObject({ success: true });
+    expect(db.rows("inventory_movements").find((m) => m.movement_date === "2026-12-12" && m.inventory_id === "verde")?.warehouse_id ?? null).toBeNull();
+  });
 });

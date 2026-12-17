@@ -803,4 +803,6 @@ export const inventory: Record<string, string> = {
   "Agrega lo que consumen estos frascos (frasco, tapa, sticker) y guárdalo como receta.": "Add what these jars use up (jar, lid, sticker) and save it as a recipe.",
   "Escribe la cantidad de frascos y los materiales que consume esa cantidad.": "Enter the number of jars and the materials that many use up.",
   "✓ Receta guardada: la próxima alta de este frasco llena los materiales sola.": "✓ Recipe saved: the next alta of this jar fills in the materials by itself.",
+  "Bodega de donde sale el verde": "Bodega the green coffee leaves from",
+  "El café tostado entra a la bodega principal.": "The roasted coffee enters the main bodega.",
 };
